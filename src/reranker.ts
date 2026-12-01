@@ -101,6 +101,23 @@ async function rerank(
   };
 }
 
+/**
+ * Run a telemetry call that must not change the outcome it describes. A span
+ * attribute or a histogram that throws is logged and dropped: until 4.1.1 the
+ * success path's telemetry sat inside its `try`, so a throwing observer turned
+ * a successful rerank into the SearXNG-order fallback (vikunja#1578, F-05/CR-01).
+ */
+function observe(what: string, fn: () => void): void {
+  try {
+    fn();
+  } catch (err) {
+    logThrottled(
+      `observer:rerank:${what}`,
+      `rerank telemetry (${what}) threw and was dropped: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
 export async function rerankWithFallback(
   query: string,
   results: SearxResult[],
@@ -108,6 +125,24 @@ export async function rerankWithFallback(
   timeRange?: string,
   minScore?: number,
 ): Promise<SearxResult[]> {
+  // An empty RERANKER_URL means "no reranker", and must actually mean it.
+  //
+  // Same shape as the CACHE_URL guard in cache.ts, for the same reason:
+  // RERANKER_URL defaults to http://localhost:8787 and has no kill switch,
+  // so "" is the only way off — and `fetch("" + "/v1/rerank")` is a
+  // relative URL, which throws `Failed to parse URL from /v1/rerank` on
+  // every single search. It fell through to the fallback below, so results
+  // were correct, but each search paid a throw and logged a degradation
+  // notice for a service the operator had deliberately not deployed.
+  //
+  // Returning here rather than throwing keeps "I turned it off" distinct
+  // from "it broke" in the log, which is the whole point of the tri-state
+  // capability line (vikunja#695).
+  //
+  // Ahead of the span, not inside it: no reranker means no rerank work, and a
+  // span wraps work, not a call site (vikunja#1578, CR-06).
+  if (RERANKER_URL === "") return results.slice(0, topN);
+
   return withSpan(
     "rerank",
     {
@@ -118,54 +153,36 @@ export async function rerankWithFallback(
     async (span) => {
       // Only numbers and booleans on this span: no result text or URLs.
       const mark = (applied: boolean, returned: number, stats?: RerankStats) =>
-        span?.setAttributes({
-          "rerank.applied": applied,
-          "rerank.returned": returned,
-          ...(stats?.topScore !== undefined && {
-            "rerank.top_score": stats.topScore,
+        observe("span", () =>
+          span?.setAttributes({
+            "rerank.applied": applied,
+            "rerank.returned": returned,
+            ...(stats?.topScore !== undefined && {
+              "rerank.top_score": stats.topScore,
+            }),
+            ...(stats?.minReturnedScore !== undefined && {
+              "rerank.min_returned_score": stats.minReturnedScore,
+            }),
+            ...(stats !== undefined && {
+              "rerank.dropped_by_min_score": stats.droppedByMinScore,
+            }),
           }),
-          ...(stats?.minReturnedScore !== undefined && {
-            "rerank.min_returned_score": stats.minReturnedScore,
-          }),
-          ...(stats !== undefined && {
-            "rerank.dropped_by_min_score": stats.droppedByMinScore,
-          }),
-        });
-      // An empty RERANKER_URL means "no reranker", and must actually mean it.
-      //
-      // Same shape as the CACHE_URL guard in cache.ts, for the same reason:
-      // RERANKER_URL defaults to http://localhost:8787 and has no kill switch,
-      // so "" is the only way off — and `fetch("" + "/v1/rerank")` is a
-      // relative URL, which throws `Failed to parse URL from /v1/rerank` on
-      // every single search. It fell through to the fallback below, so results
-      // were correct, but each search paid a throw and logged a degradation
-      // notice for a service the operator had deliberately not deployed.
-      //
-      // Returning here rather than throwing keeps "I turned it off" distinct
-      // from "it broke" in the log, which is the whole point of the tri-state
-      // capability line (vikunja#695).
-      if (RERANKER_URL === "") {
-        const out = results.slice(0, topN);
-        mark(false, out.length);
-        return out;
+        );
+
+      // An empty pool sends no request, so nothing was reranked: applied=false.
+      // 4.1.0 recorded applied=true here, which the usage checkpoint would
+      // count as a reranked search. The span stays (rerank.candidates=0 is
+      // the data point) rather than being skipped like the no-reranker case,
+      // so empty pools remain countable (vikunja#1578, CR-06).
+      if (results.length === 0) {
+        mark(false, 0);
+        return [];
       }
 
       const applyRecency = !timeRange; // skip when caller already filtered by date
+      let reranked: Awaited<ReturnType<typeof rerank>>;
       try {
-        const { results: out, stats } = await rerank(
-          query,
-          results,
-          topN,
-          applyRecency,
-          minScore,
-        );
-        mark(true, out.length, stats);
-        // The input for tuning min_score defaults: what the best candidate
-        // scores, per reranked search. An empty pool has no score to record.
-        if (stats.topScore !== undefined) {
-          recordHistogram("rerank_top_score", stats.topScore);
-        }
-        return out;
+        reranked = await rerank(query, results, topN, applyRecency, minScore);
       } catch (err) {
         // Reranker unavailable — fall back to SearXNG order. Silent otherwise;
         // one throttled line makes "why did ranking quality drop" answerable.
@@ -195,6 +212,20 @@ export async function rerankWithFallback(
         mark(false, out.length);
         return out;
       }
+
+      // Telemetry runs after the try, and guarded: the rerank succeeded, and
+      // nothing an observer does may turn it into the fallback above.
+      const { results: out, stats } = reranked;
+      mark(true, out.length, stats);
+      // The input for tuning min_score defaults: what the best candidate
+      // scores, per reranked search.
+      if (stats.topScore !== undefined) {
+        const topScore = stats.topScore;
+        observe("histogram", () =>
+          recordHistogram("rerank_top_score", topScore),
+        );
+      }
+      return out;
     },
   );
 }

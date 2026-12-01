@@ -107,6 +107,7 @@ vi.mock("../src/tiers/index.js", async () => {
     isGithubFastPathUrl: real.isGithubFastPathUrl,
     githubFallsBackToCascade: real.githubFallsBackToCascade,
     GithubFastPathError: real.GithubFastPathError,
+    GithubHttpError: real.GithubHttpError,
     fetchRawHtmlForMetadata: vi.fn().mockResolvedValue(null),
     githubFetch: vi.fn().mockResolvedValue({
       title: "github result",
@@ -118,13 +119,14 @@ vi.mock("../src/tiers/index.js", async () => {
   };
 });
 
+import { cacheSet } from "../src/cache.js";
 import { recordTierAttempt } from "../src/domain-db.js";
 import { events } from "../src/events.js";
 import { fetchPage } from "../src/fetch.js";
 import { tryLlmsTxtFetch } from "../src/llms-txt.js";
 import { checkRobots } from "../src/robots.js";
 import { getTiers } from "../src/routing.js";
-import { githubFetch } from "../src/tiers/index.js";
+import { GithubHttpError, githubFetch } from "../src/tiers/index.js";
 
 const githubFetchMock = vi.mocked(githubFetch);
 const checkRobotsMock = vi.mocked(checkRobots);
@@ -270,9 +272,14 @@ describe("fetchPage — GitHub fast-path failure", () => {
     },
   );
 
-  it("blob: a fast-path 404 falls through to tier 1, which serves it", async () => {
+  // 503 rather than the 404 this test used until 4.1.1: a 404 no longer falls
+  // back (vikunja#1579, below). An upstream error is the case the fallback is for.
+  it("blob: a fast-path 503 falls through to tier 1, which serves it", async () => {
     githubFetchMock.mockRejectedValueOnce(
-      new Error("GitHub raw fetch error: 404 Not Found"),
+      new GithubHttpError(
+        "GitHub raw fetch error: 503 Service Unavailable",
+        503,
+      ),
     );
     cascade.tier1Fetch.mockResolvedValueOnce({
       title: "rendered",
@@ -299,10 +306,13 @@ describe("fetchPage — GitHub fast-path failure", () => {
 
   it("raw: when the cascade fails too, the error leads with the GitHub cause", async () => {
     githubFetchMock.mockRejectedValueOnce(
-      new Error("GitHub raw fetch error: 404 Not Found"),
+      new GithubHttpError(
+        "GitHub raw fetch error: 503 Service Unavailable",
+        503,
+      ),
     );
     await expect(fetchPage(RAW)).rejects.toThrow(
-      "All fetch tiers failed — github: GitHub raw fetch error: 404 Not Found",
+      "All fetch tiers failed — github: GitHub raw fetch error: 503 Service Unavailable",
     );
     expect(checkRobotsMock).toHaveBeenCalledOnce();
   });
@@ -317,6 +327,80 @@ describe("fetchPage — GitHub fast-path failure", () => {
     expect((err as Error).message).toMatch(
       /^GitHub fast path failed \(GitHub raw fetch error: 429 Too Many Requests\), then: /,
     );
+  });
+
+  // vikunja#1579: a deleted file fell back to the cascade, and tier 2 served and
+  // cached GitHub's "File not found" page as its content.
+  it.each([
+    ["blob", 404, BLOB, "404 Not Found"],
+    ["blob", 410, BLOB, "410 Gone"],
+    ["raw", 404, RAW, "404 Not Found"],
+    ["raw", 410, RAW, "410 Gone"],
+  ])(
+    "%s: a fast-path %i is final — no cascade, nothing cached",
+    async (_n, status, url, line) => {
+      githubFetchMock.mockRejectedValueOnce(
+        new GithubHttpError(`GitHub raw fetch error: ${line}`, status),
+      );
+      // A cascade that would serve the page, so a fallback cannot go unseen.
+      // Its own mock: a value left queued on cascade.tier1Fetch would leak
+      // into the next test, since clearAllMocks keeps implementations.
+      const tier1Fetch = vi.fn().mockResolvedValue({
+        title: "File not found · GitHub",
+        url,
+        text: "GitHub nav chrome",
+      });
+      vi.mocked(getTiers).mockResolvedValue({
+        active: [{ name: "tier1_firecrawl", slot: "tier1", fetch: tier1Fetch }],
+        skipped: [],
+      } as unknown as Awaited<ReturnType<typeof getTiers>>);
+
+      const err = await fetchPage(url).catch((e: Error) => e);
+
+      expect((err as Error).name).toBe("GithubFastPathError");
+      expect((err as Error).message).toBe(
+        `GitHub fast-path fetch failed: GitHub raw fetch error: ${line}`,
+      );
+      expect(tier1Fetch).not.toHaveBeenCalled();
+      expect(checkRobotsMock).not.toHaveBeenCalled();
+      expect(vi.mocked(cacheSet)).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      "503",
+      new GithubHttpError(
+        "GitHub raw fetch error: 503 Service Unavailable",
+        503,
+      ),
+    ],
+    ["403", new GithubHttpError("GitHub raw fetch error: 403 Forbidden", 403)],
+    [
+      "timeout",
+      new DOMException(
+        "The operation was aborted due to timeout",
+        "TimeoutError",
+      ),
+    ],
+  ])("blob: a fast-path %s still falls back", async (_n, failure) => {
+    githubFetchMock.mockRejectedValueOnce(failure);
+    cascade.tier1Fetch.mockResolvedValueOnce({
+      title: "rendered",
+      url: BLOB,
+      text: "page body",
+      html: "<p>page body</p>",
+    });
+    vi.mocked(getTiers).mockResolvedValueOnce({
+      active: [
+        { name: "tier1_firecrawl", slot: "tier1", fetch: cascade.tier1Fetch },
+      ],
+      skipped: [],
+    } as unknown as Awaited<ReturnType<typeof getTiers>>);
+
+    await fetchPage(BLOB);
+
+    expect(cascade.tier1Fetch).toHaveBeenCalledOnce();
   });
 });
 

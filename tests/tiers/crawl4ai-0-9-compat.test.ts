@@ -45,6 +45,7 @@ type OpenApi = {
 const oa093 = fixture("crawl4ai-0.9.3-openapi") as OpenApi;
 const oa086 = fixture("crawl4ai-0.8.6-openapi") as OpenApi;
 const sync093 = fixture("crawl4ai-0.9.3-crawl-sync");
+const sync093NotFound = fixture("crawl4ai-0.9.3-crawl-sync-404");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -100,6 +101,153 @@ describe("0.9.3 synchronous response shape", () => {
     expect(md.raw_markdown).toBeTruthy();
     expect(md.fit_markdown).toBeDefined();
   });
+});
+
+// vikunja#1579: 0.9.3 answers a 404 page with success:true and the page's status in
+// status_code. The tier served that page (GitHub's "File not found") as content.
+describe("0.9.3 page status", () => {
+  it("is a tier failure naming the status for a 404 page, captured live", async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify(sync093NotFound), { status: 200 }),
+    );
+
+    await expect(
+      crawl4aiFetch("https://github.com/jsdom/jsdom/blob/main/Changelog.md"),
+    ).rejects.toThrow("Crawl4AI page status: 404");
+  });
+
+  it("is a tier failure inside a completed job's envelope too", async () => {
+    mockFetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ task_id: "crawl_404" }), { status: 202 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            task_id: "crawl_404",
+            status: "completed",
+            result: sync093NotFound,
+          }),
+          { status: 200 },
+        ),
+      );
+
+    await expect(
+      crawl4aiFetch("https://github.com/jsdom/jsdom/blob/main/Changelog.md"),
+    ).rejects.toThrow("Crawl4AI page status: 404");
+  }, 10_000);
+
+  it.each([200, 304])(
+    "leaves a status_code %i page as it was",
+    async (code) => {
+      const results = sync093.results as Record<string, unknown>[];
+      const withStatus = {
+        ...sync093,
+        results: [{ ...results[0], status_code: code }],
+      };
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify(withStatus), { status: 200 }),
+      );
+
+      const result = await crawl4aiFetch("https://example.com");
+
+      expect(result?.title).toBe("Example Domain");
+      expect(result?.text.length).toBeGreaterThan(0);
+    },
+  );
+});
+
+// 4.1.1 audit F-01: Cloudflare serves its interstitial as 403 or 503. The page
+// status check ran first and booked it as a plain tier error, so tier 2 never
+// raised ChallengeDetectedError and the solver was not armed from tier 2.
+// Every non-clean status x where the marker sits x sync and job delivery.
+describe("a challenge page under a non-clean page status", () => {
+  const CHALLENGE_HTML =
+    "<html><head><title>Just a moment...</title></head>" +
+    "<body><script>window._cf_chl_opt={}</script></body></html>";
+  const shapes = {
+    "marker in html": {
+      html: CHALLENGE_HTML,
+      markdown: { raw_markdown: "Just a moment...", fit_markdown: "" },
+    },
+    "marker in markdown only": {
+      markdown: {
+        raw_markdown: "Enable JavaScript. cf-chl challenge",
+        fit_markdown: "",
+      },
+    },
+  } as const;
+
+  function respondWith(result: Record<string, unknown>, viaJob: boolean) {
+    if (!viaJob) {
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ results: [result] }), { status: 200 }),
+      );
+      return;
+    }
+    mockFetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ task_id: "crawl_chl" }), { status: 202 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            task_id: "crawl_chl",
+            status: "completed",
+            result: { results: [result] },
+          }),
+          { status: 200 },
+        ),
+      );
+  }
+
+  const cases = [403, 503, 404, 500].flatMap((status) =>
+    Object.keys(shapes).flatMap((shape) =>
+      [false, true].map((viaJob) => ({ status, shape, viaJob })),
+    ),
+  );
+
+  it.each(cases)(
+    "status $status, $shape, job=$viaJob is a ChallengeDetectedError",
+    async ({ status, shape, viaJob }) => {
+      const { ChallengeDetectedError } = await import("../../src/challenge.js");
+      const { tier2 } = await import("../../src/tiers/index.js");
+      respondWith(
+        {
+          ...shapes[shape as keyof typeof shapes],
+          success: true,
+          status_code: status,
+          metadata: { title: "Just a moment..." },
+        },
+        viaJob,
+      );
+
+      await expect(
+        tier2.fetch("https://example.com/cf", 8000),
+      ).rejects.toBeInstanceOf(ChallengeDetectedError);
+    },
+    10_000,
+  );
+
+  it.each([403, 503])(
+    "status %i with an ordinary body is still a page-status failure",
+    async (status) => {
+      const { tier2 } = await import("../../src/tiers/index.js");
+      respondWith(
+        {
+          success: true,
+          status_code: status,
+          html: "<html><head><title>Forbidden</title></head></html>",
+          markdown: { raw_markdown: "Forbidden", fit_markdown: "" },
+        },
+        false,
+      );
+
+      await expect(tier2.fetch("https://example.com/x", 8000)).rejects.toThrow(
+        `Crawl4AI page status: ${status}`,
+      );
+    },
+  );
 });
 
 describe("0.9.x error shapes", () => {

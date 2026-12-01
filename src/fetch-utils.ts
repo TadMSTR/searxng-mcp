@@ -26,6 +26,17 @@ export interface TierResult {
   html?: string;
 }
 
+/**
+ * A page-level status that counts as a clean load. Anything else is the page
+ * failing, not the tier — 2xx plus 304, which a conditional request can return
+ * with a body served from cache. Shared by the rendering tiers that report the
+ * page's own status (Firecrawl v2's metadata.statusCode, Crawl4AI's
+ * status_code), so both reject the same pages.
+ */
+export function isCleanPageStatus(status: number): boolean {
+  return (status >= 200 && status < 300) || status === 304;
+}
+
 // Hostnames that never resolve to a public address. Literal IPs are handled by
 // isPrivateOrReservedAddress; these are name-only cases DNS resolution wouldn't
 // necessarily catch on every host.

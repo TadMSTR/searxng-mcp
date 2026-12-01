@@ -14,3 +14,8 @@
 # A security fix that cannot wait goes in minimumReleaseAgeExclude, pinned to
 # the exact patched version (`pkg@x.y.z`), and comes out once it has aged.
 minimumReleaseAge: 4320
+minimumReleaseAgeExclude:
+  # GHSA-ghv9-86vm-4v8m (4.1.1, the cross-spawn floor in package.json). 7.1.2
+  # was published 2026-11-29T03:57Z and is past the window from
+  # 2026-12-02T04:00Z; remove this entry after that.
+  - cross-spawn@7.1.2

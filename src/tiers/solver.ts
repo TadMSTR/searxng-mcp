@@ -104,6 +104,11 @@ export function buildScopedCookieHeader(
   return pairs.length > 0 ? pairs.join("; ") : null;
 }
 
+/** Whether the solver tier can run at all: SOLVER_ENABLED and SOLVER_URL. */
+export function solverConfigured(): boolean {
+  return SOLVER_ENABLED && SOLVER_URL !== "";
+}
+
 /**
  * Solve a challenge for `url` and return the replayed page, or null on any
  * miss.
@@ -117,7 +122,7 @@ export async function solverFetch(
   maxChars = 8000,
   tuning?: FetchTuning,
 ): Promise<TierResult | null> {
-  if (!SOLVER_ENABLED || !SOLVER_URL) return null;
+  if (!solverConfigured()) return null;
 
   let res: Response;
   try {

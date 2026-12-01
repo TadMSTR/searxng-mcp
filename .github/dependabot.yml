@@ -37,6 +37,15 @@ updates:
       opentelemetry-security:
         applies-to: security-updates
         patterns: ["@opentelemetry/*"]
+      # The same for @nats-io/*: transport-node depends on nats-core at its own
+      # version, so bumping one alone installs a second nats-core whose
+      # NatsConnection/Msg types differ, and tsc fails at src/events.ts. That
+      # is what left the 3.5.0 bumps (#106, #107) each red on its own.
+      nats:
+        patterns: ["@nats-io/*"]
+      nats-security:
+        applies-to: security-updates
+        patterns: ["@nats-io/*"]
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]

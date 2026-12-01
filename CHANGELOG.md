@@ -6,6 +6,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-01
+
+A deleted GitHub file is an error again instead of GitHub's "File not found" page, Crawl4AI
+pages with an error status are no longer served as content, five span and observer fixes
+deferred from 4.1.0, and the `@nats-io` packages updated together. The MCP tool surface is
+unchanged.
+
+### Fixed
+
+- **A deleted GitHub file served GitHub's 404 page as its content** (vikunja#1579). Since 4.1.0 a
+  `blob` or `raw.githubusercontent.com` URL whose fast path failed fell back to the cascade,
+  and tier 2 returned GitHub's "File not found" page as a successful fetch and cached it. A
+  fast-path **404 or 410** is now final: the fetch fails with the cause
+  (`GitHub fast-path fetch failed: GitHub raw fetch error: 404 Not Found`) and nothing is
+  cached. The fallback stays for 403, 429, 5xx, timeouts and network errors.
+- **Crawl4AI served error pages as content.** 0.9.3 reports a 404 page as a successful crawl
+  with the page's own status in `status_code`. The tier now fails a page whose status is not
+  2xx or 304, with the reason `Crawl4AI page status: <code>`, the same rule Firecrawl v2's
+  tier already applied. A Cloudflare challenge page served as 403 or 503 is still detected
+  as a challenge first, so it arms the solver as before.
+- **Spans opened where no work ran** (vikunja#1578): `solver_byparr` when the solver is disabled
+  (it is no longer attempted at all, so it also leaves the error list), `post_extract` when
+  there is no HTML to extract, and `rerank` when `RERANKER_URL` is empty.
+- **An empty rerank pool recorded `rerank.applied=true`** although no request is sent. It
+  records `rerank.applied=false` now.
+- **A throwing observer could change a result** (vikunja#1578). Fetch's `fetch.completed` event,
+  span attributes and `onServed` callback, and the reranker's span attributes and histogram,
+  each run guarded: a throw is logged and dropped. Before, a throw turned a cache hit into a
+  refetch, a served page into an error, or a successful rerank into SearXNG order.
+- **A corrupt fetch-cache entry reported a cache hit** (vikunja#1578) before failing and fetching
+  live, so `onServed` fired twice. An entry whose `title`, `url` or `text` is not a string is
+  now a cache miss.
+
+Span counts change with these fixes: fewer `solver_byparr`, `post_extract` and `rerank` spans
+for the same traffic. Compare tier rates across the 4.1.1 roll as ratios, not raw span counts.
+
+### Changed
+
+- `@nats-io/nats-core` and `@nats-io/transport-node` 3.5.0, together. Bumped apart they
+  install two copies of nats-core and fail the type check; Dependabot now groups `@nats-io/*`
+  (`nats` and `nats-security`), as it does `@opentelemetry/*`.
+- Dev dependencies: biome 2.6.9, vitest and @vitest/coverage-v8 5.1.2, vite 8.4.0,
+  fast-check 4.11.0, @types/node 22.20.7. CI actions: codeql-action 4.39.4,
+  scorecard-action 2.6.0.
+- Vendored EasyList/EasyPrivacy lists refreshed (playwright-adblock image).
+- **`pnpm.overrides`: `cross-spawn` `>=7.1.2 <8`** (GHSA-ghv9-86vm-4v8m, command injection
+  when spawning batch files on Windows; reached through the MCP SDK). The server runs on
+  Linux, but `pnpm audit --prod` fails CI on it. Bounded below the next major, like the other
+  floors. 7.1.2 is younger than the three-day `minimumReleaseAge`, so it is listed in
+  `minimumReleaseAgeExclude` as `cross-spawn@7.1.2` until it ages (2026-12-02).
+
 ## [4.1.0] - 2026-11-20
 
 Metrics and span attributes that show which tools are used, which fetch tier serves each page,

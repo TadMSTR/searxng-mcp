@@ -1,6 +1,6 @@
 {
   "name": "@tadmstr/searxng-mcp",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "description": "MCP server for SearXNG — private web search for Claude Code",
   "main": "build/src/index.js",
   "bin": {
@@ -43,8 +43,8 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@mozilla/readability": "^0.6.0",
-    "@nats-io/nats-core": "^3.4.0",
-    "@nats-io/transport-node": "^3.4.0",
+    "@nats-io/nats-core": "^3.5.0",
+    "@nats-io/transport-node": "^3.5.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.301.2",
     "@opentelemetry/exporter-trace-otlp-http": "^0.301.2",
@@ -79,7 +79,8 @@
       "ip-address": ">=10.7.4 <11",
       "body-parser": ">=2.4.0 <3",
       "qs": ">=6.16.1 <7",
-      "vite": ">=8.3.5 <9"
+      "vite": ">=8.3.5 <9",
+      "cross-spawn": ">=7.1.2 <8"
     }
   }
 }

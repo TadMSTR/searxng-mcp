@@ -1,0 +1,24 @@
+{
+  "_captured": {
+    "captured": "2026-12-01",
+    "crawl4ai_version": "0.9.3",
+    "source": "POST /crawl {\"urls\":[\"https://github.com/jsdom/jsdom/blob/main/Changelog.md\"]} on the deployed unclecode/crawl4ai:0.9.3, bearer set (the file was deleted upstream; vikunja#1579)",
+    "note": "Trimmed to the fields this tier reads plus status_code; nesting is unmodified. Markdown cut to its first 400 chars, html elided for size."
+  },
+  "success": true,
+  "results": [
+    {
+      "url": "https://github.com/jsdom/jsdom/blob/main/Changelog.md",
+      "success": true,
+      "status_code": 404,
+      "markdown": {
+        "raw_markdown": "[Skip to content](https://github.com/jsdom/jsdom/blob/main/Changelog.md#start-of-content)\n## Navigation Menu\n[](https://github.com/)\n[Sign in](https://github.com/login?return_to=https%3A%2F%2Fgithub.com%2Fjsdom%2Fjsdom%2Fblob%2Fmain%2FChangelog.md)\n  * Products\n    * Platform\n      * [![](https://github.githubassets.com/assets/platform-025c223913033b6d.webp)![](https://github.githubassets.com/asse",
+        "fit_markdown": ""
+      },
+      "metadata": {
+        "title": "File not found · GitHub"
+      },
+      "html": "<html><!-- elided --></html>"
+    }
+  ]
+}
