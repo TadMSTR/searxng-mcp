@@ -50,6 +50,11 @@ for the same traffic. Compare tier rates across the 4.1.1 roll as ratios, not ra
   fast-check 4.11.0, @types/node 22.20.7. CI actions: codeql-action 4.39.4,
   scorecard-action 2.6.0.
 - Vendored EasyList/EasyPrivacy lists refreshed (playwright-adblock image).
+- **`pnpm.overrides`: `cross-spawn` `>=7.1.2 <8`** (GHSA-ghv9-86vm-4v8m, command injection
+  when spawning batch files on Windows; reached through the MCP SDK). The server runs on
+  Linux, but `pnpm audit --prod` fails CI on it. Bounded below the next major, like the other
+  floors. 7.1.2 is younger than the three-day `minimumReleaseAge`, so it is listed in
+  `minimumReleaseAgeExclude` as `cross-spawn@7.1.2` until it ages (2026-12-02).
 
 ## [4.1.0] - 2026-11-20
 
