@@ -11,6 +11,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Names of the spans opened, so a test can say a span did NOT open.
+const spans = vi.hoisted(() => ({ opened: [] as string[] }));
+
 vi.mock("../src/config.js", () => ({
   FETCH_CACHE_TTL_SECONDS: 86400,
   WAYBACK_ENABLED: true,
@@ -54,7 +57,10 @@ vi.mock("../src/events.js", () => ({
 vi.mock("../src/observability.js", () => ({
   incCounter: vi.fn(),
   recordHistogram: vi.fn(),
-  withSpan: (_name: string, _attrs: unknown, fn: () => unknown) => fn(),
+  withSpan: (name: string, _attrs: unknown, fn: () => unknown) => {
+    spans.opened.push(name);
+    return fn();
+  },
 }));
 
 vi.mock("../src/robots.js", () => ({
@@ -122,6 +128,7 @@ vi.mock("../src/tiers/index.js", () => ({
   githubFetch: vi.fn(),
   isGithubFastPathUrl: () => false,
   rawFetch: vi.fn(),
+  solverConfigured: vi.fn(() => true),
   solverFetch: vi.fn().mockResolvedValue(null),
   tier2: { name: "tier2_crawl4ai", slot: "tier2", fetch: vi.fn() },
   waybackFetch: vi.fn().mockResolvedValue(null),
@@ -133,7 +140,11 @@ import { recordTierAttempt } from "../src/domain-db.js";
 import { events } from "../src/events.js";
 import { fetchPage } from "../src/fetch.js";
 import { incCounter } from "../src/observability.js";
-import { solverFetch, waybackFetch } from "../src/tiers/index.js";
+import {
+  solverConfigured,
+  solverFetch,
+  waybackFetch,
+} from "../src/tiers/index.js";
 
 const cacheSetMock = vi.mocked(cacheSet);
 const recordTierAttemptMock = vi.mocked(recordTierAttempt);
@@ -153,6 +164,8 @@ function challenge() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  spans.opened = [];
+  vi.mocked(solverConfigured).mockReturnValue(true);
   tier1Fetch.mockResolvedValue(null);
   tier2Fetch.mockResolvedValue(null);
   tier3Fetch.mockResolvedValue(null);
@@ -378,5 +391,35 @@ describe("fetchPage — the solver gate", () => {
     await fetchPage("https://other.example.com/page");
 
     expect(solverFetchMock).not.toHaveBeenCalled();
+  });
+
+  // #1578, CR-04: a disabled solver ran inside its span and returned null, so
+  // traces showed solver_byparr work that never happened.
+  it("a disabled solver opens no span and is not listed as attempted", async () => {
+    vi.mocked(solverConfigured).mockReturnValue(false);
+    tier1Fetch.mockRejectedValue(challenge());
+
+    const err = await fetchPage(URL).catch((e: Error) => e);
+
+    expect((err as Error).message).toMatch(/^All fetch tiers failed/);
+    expect((err as Error).message).not.toContain("solver_byparr");
+    expect(spans.opened).not.toContain("solver_byparr");
+    expect(solverFetchMock).not.toHaveBeenCalled();
+    expect(recordTierAttemptMock).not.toHaveBeenCalledWith(
+      URL,
+      "solver_byparr",
+      expect.anything(),
+      expect.anything(),
+    );
+    // The gate still ran on to wayback.
+    expect(waybackFetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("an enabled solver still opens its span on a challenge", async () => {
+    tier1Fetch.mockRejectedValue(challenge());
+
+    await expect(fetchPage(URL)).rejects.toThrow("All fetch tiers failed");
+
+    expect(spans.opened).toContain("solver_byparr");
   });
 });

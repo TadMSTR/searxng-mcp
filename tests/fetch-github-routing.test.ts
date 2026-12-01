@@ -332,13 +332,13 @@ describe("fetchPage — GitHub fast-path failure", () => {
   // #1579: a deleted file fell back to the cascade, and tier 2 served and
   // cached GitHub's "File not found" page as its content.
   it.each([
-    ["blob", BLOB, 404, "404 Not Found"],
-    ["blob", BLOB, 410, "410 Gone"],
-    ["raw", RAW, 404, "404 Not Found"],
-    ["raw", RAW, 410, "410 Gone"],
+    ["blob", 404, BLOB, "404 Not Found"],
+    ["blob", 410, BLOB, "410 Gone"],
+    ["raw", 404, RAW, "404 Not Found"],
+    ["raw", 410, RAW, "410 Gone"],
   ])(
     "%s: a fast-path %i is final — no cascade, nothing cached",
-    async (_n, url, status, line) => {
+    async (_n, status, url, line) => {
       githubFetchMock.mockRejectedValueOnce(
         new GithubHttpError(`GitHub raw fetch error: ${line}`, status),
       );

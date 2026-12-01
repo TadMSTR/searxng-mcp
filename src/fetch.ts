@@ -37,6 +37,7 @@ import {
   githubFetch,
   isGithubFastPathUrl,
   rawFetch,
+  solverConfigured,
   solverFetch,
   waybackFetch,
 } from "./tiers/index.js";
@@ -224,6 +225,45 @@ export interface FetchServed {
 const DEFAULT_FETCH_CHARS = 8000;
 const FETCH_STORE_CEILING = 40000;
 
+/**
+ * Run an observer (the NATS event, span attributes, the caller's onServed)
+ * so that it cannot change the outcome it reports. Until 4.1.1 they ran
+ * inside the success paths' `try` blocks: a throwing onServed on a cache hit
+ * fell into the corrupt-entry catch and refetched (firing onServed twice), and
+ * on a served page it rejected the fetch (#1578, F-05/CR-01).
+ */
+function observe(what: string, fn: () => void): void {
+  try {
+    fn();
+  } catch (err) {
+    console.error(
+      `[searxng-mcp] fetch observer (${what}) threw and was dropped: ${boundRelayedText(err instanceof Error ? err.message : String(err))}`,
+    );
+  }
+}
+
+/** A fetch-cache entry with the fields a cache hit reads, all strings. */
+function parseCachedPage(
+  raw: string,
+): { title: string; url: string; text: string } | null {
+  let r: unknown;
+  try {
+    r = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof r !== "object" || r === null) return null;
+  const { title, url, text } = r as Record<string, unknown>;
+  if (
+    typeof title !== "string" ||
+    typeof url !== "string" ||
+    typeof text !== "string"
+  ) {
+    return null;
+  }
+  return { title, url, text };
+}
+
 export async function fetchPage(
   url: string,
   maxChars = DEFAULT_FETCH_CHARS,
@@ -239,17 +279,21 @@ export async function fetchPage(
     // `tier_served` was on the event only until 4.1.0, so traces could not say
     // which tier served a page, and a cache hit (no tier span at all) left no
     // trace marker.
+    // Each observer is guarded on its own, so one that throws neither fails
+    // the fetch nor silences the others.
     const completed = (p: Parameters<typeof events.fetchCompleted>[0]) => {
-      events.fetchCompleted(p);
+      observe("event", () => events.fetchCompleted(p));
       const served = {
         tierServed: p.tier_served,
         cacheHit: p.tier_served === "cache",
       };
-      span?.setAttributes({
-        "fetch.tier_served": served.tierServed,
-        "fetch.cache_hit": served.cacheHit,
-      });
-      onServed?.(served);
+      observe("span", () =>
+        span?.setAttributes({
+          "fetch.tier_served": served.tierServed,
+          "fetch.cache_hit": served.cacheHit,
+        }),
+      );
+      observe("onServed", () => onServed?.(served));
     };
     assertPublicUrl(url);
     // The caller's string, not the parsed copy the guard checked: WHATWG parsing
@@ -280,24 +324,21 @@ export async function fetchPage(
     // Check fetch cache — always stored at 8000 chars, sliced to maxChars on read
     const key = fetchCacheKey(url);
     const cached = await cacheGet(key);
-    if (cached) {
-      try {
-        const r = JSON.parse(cached) as {
-          title: string;
-          url: string;
-          text: string;
-        };
-        completed({
-          url,
-          tier_served: "cache",
-          title: r.title,
-          text_len: r.text.length,
-          latency_ms: Date.now() - t_total,
-        });
-        return { ...r, text: r.text.slice(0, maxChars) };
-      } catch {
-        // Corrupted cache entry — fall through to live fetch
-      }
+    // The entry's shape is checked before anything reports a hit. 4.1.0 only
+    // caught a JSON.parse failure: an entry whose `text` was not a string
+    // reported a cache hit (span attributes, onServed), then threw on slice()
+    // and ran the live cascade, so onServed fired twice (#1578, CR-02). A
+    // corrupt entry is a miss, and the live fetch overwrites it.
+    const r = cached ? parseCachedPage(cached) : null;
+    if (r) {
+      completed({
+        url,
+        tier_served: "cache",
+        title: r.title,
+        text_len: r.text.length,
+        latency_ms: Date.now() - t_total,
+      });
+      return { ...r, text: r.text.slice(0, maxChars) };
     }
 
     let result: TierResult | undefined;
@@ -728,7 +769,12 @@ export async function fetchPage(
         //
         // A solver miss is expected and is not an error — it falls through to
         // wayback exactly as a tier miss does.
-        if (!fetched && challengeDetected) {
+        //
+        // A disabled solver is not attempted at all: no span, no tier attempt,
+        // no "solver_byparr: attempted, no content" in the error list. Until
+        // 4.1.1 solverFetch returned null inside its span, so traces showed
+        // solver work that never ran (#1578, CR-04).
+        if (!fetched && challengeDetected && solverConfigured()) {
           console.error(
             `[searxng-mcp] fetch solver_byparr attempt url=${logUrl}`,
           );
@@ -797,9 +843,15 @@ export async function fetchPage(
         const tierFetched: TierResult = fetched;
         const metadataHtml = await metadataHtmlPromise;
         recordMetadataFetchAttempt(url, metadataHtml !== null).catch(() => {});
-        result = await withSpan("post_extract", { "fetch.url": url }, () =>
-          applyPostExtract(tierFetched, url, metadataHtml, storeChars),
-        );
+        // No HTML from either source means nothing to extract, and no span:
+        // a GitHub raw file served by the raw tier is the common case (#1578,
+        // CR-05). applyPostExtract makes the same test and returns the page.
+        result =
+          (metadataHtml ?? tierFetched.html)
+            ? await withSpan("post_extract", { "fetch.url": url }, () =>
+                applyPostExtract(tierFetched, url, metadataHtml, storeChars),
+              )
+            : tierFetched;
       } catch (err) {
         // A fallback that failed for another reason (robots, a blocked
         // domain) must still say why the fast path missed. "All fetch tiers

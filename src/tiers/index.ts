@@ -9,7 +9,11 @@ export {
   isGithubUrl,
 } from "./github.js";
 export { fetchRawHtmlForMetadata, rawFetch } from "./raw.js";
-export { buildScopedCookieHeader, solverFetch } from "./solver.js";
+export {
+  buildScopedCookieHeader,
+  solverConfigured,
+  solverFetch,
+} from "./solver.js";
 export type { Tier } from "./types.js";
 export { waybackFetch } from "./wayback.js";
 

@@ -99,20 +99,20 @@ describe("rerank span and top-score histogram", () => {
     expect(degradeCalls()).toEqual([]);
   });
 
-  it("an empty pool records no score and no histogram point", async () => {
+  // #1578, CR-06: 4.1.0 recorded applied=true for an empty pool, although no
+  // request is sent. The span stays, so empty pools remain countable.
+  it("an empty pool is applied=false, sends no request, records no histogram point", async () => {
     vi.stubEnv("RERANKER_URL", "http://reranker.example:8787");
     stubReranker([]);
     const { rerankWithFallback } = await import("../src/reranker.js");
 
     expect(await rerankWithFallback("q", [], 5)).toEqual([]);
     expect(spans.attrs.rerank).toEqual([
-      {
-        "rerank.applied": true,
-        "rerank.returned": 0,
-        "rerank.dropped_by_min_score": 0,
-      },
+      { "rerank.applied": false, "rerank.returned": 0 },
     ]);
+    expect(fetch).not.toHaveBeenCalled();
     expect(recordHistogram).not.toHaveBeenCalled();
+    expect(degradeCalls()).toEqual([]);
   });
 
   it("min_score above every score returns nothing, with the top score kept", async () => {
@@ -132,16 +132,56 @@ describe("rerank span and top-score histogram", () => {
     expect(recordHistogram).toHaveBeenCalledWith("rerank_top_score", 0.3);
   });
 
-  it('RERANKER_URL="" is applied=false and not a degrade', async () => {
+  // #1578, CR-06: no reranker is no rerank work, so no span. 4.1.0 opened
+  // one and marked it applied=false.
+  it('RERANKER_URL="" opens no rerank span and is not a degrade', async () => {
     vi.stubEnv("RERANKER_URL", "");
     const { rerankWithFallback } = await import("../src/reranker.js");
+    const { withSpan } = await import("../src/observability.js");
 
     expect(await rerankWithFallback("q", pool, 2)).toHaveLength(2);
-    expect(spans.attrs.rerank).toEqual([
-      { "rerank.applied": false, "rerank.returned": 2 },
-    ]);
+    expect(withSpan).not.toHaveBeenCalled();
+    expect(spans.attrs.rerank).toBeUndefined();
     expect(degradeCalls()).toEqual([]);
     expect(recordHistogram).not.toHaveBeenCalled();
+  });
+
+  // #1578, F-05/CR-01: the success path's telemetry sat inside its try, so a
+  // throwing observer turned a successful rerank into the fallback.
+  it("a throwing histogram leaves a successful rerank successful", async () => {
+    vi.stubEnv("RERANKER_URL", "http://reranker.example:8787");
+    stubReranker([0.1, 0.9, 0.5]);
+    vi.mocked(recordHistogram).mockImplementationOnce(() => {
+      throw new Error("exporter down");
+    });
+    const { rerankWithFallback } = await import("../src/reranker.js");
+
+    const out = await rerankWithFallback("q", pool, 3);
+
+    // Reranked order (b scored highest), not SearXNG order.
+    expect(out[0].title).toBe("b");
+    expect(spans.attrs.rerank?.[0]?.["rerank.applied"]).toBe(true);
+    expect(degradeCalls()).toEqual([]);
+  });
+
+  it("a throwing span attribute write leaves a successful rerank successful", async () => {
+    vi.stubEnv("RERANKER_URL", "http://reranker.example:8787");
+    stubReranker([0.1, 0.9, 0.5]);
+    const { withSpan } = await import("../src/observability.js");
+    vi.mocked(withSpan).mockImplementationOnce(
+      (_n: string, _a: unknown, fn: (s: unknown) => unknown): unknown =>
+        fn({
+          setAttributes: () => {
+            throw new Error("span ended");
+          },
+        }),
+    );
+    const { rerankWithFallback } = await import("../src/reranker.js");
+
+    const out = await rerankWithFallback("q", pool, 3);
+
+    expect(out[0].title).toBe("b");
+    expect(degradeCalls()).toEqual([]);
   });
 
   it("a reranker failure is applied=false and counted on every call", async () => {
