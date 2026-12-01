@@ -103,7 +103,7 @@ describe("0.9.3 synchronous response shape", () => {
   });
 });
 
-// #1579: 0.9.3 answers a 404 page with success:true and the page's status in
+// vikunja#1579: 0.9.3 answers a 404 page with success:true and the page's status in
 // status_code. The tier served that page (GitHub's "File not found") as content.
 describe("0.9.3 page status", () => {
   it("is a tier failure naming the status for a 404 page, captured live", async () => {

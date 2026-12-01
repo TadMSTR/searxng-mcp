@@ -196,7 +196,8 @@ The container image carries this file at `/app/domains.json` since 4.0.0.
 If the GitHub fast path fails on a file URL (`github.com/…/blob/…` or
 `raw.githubusercontent.com`), the URL falls back to the rest of the cascade below, including
 Wayback when `WAYBACK_ENABLED=true`. If the cascade also fails, its error lists the GitHub reason
-first. Repo root, tree, release and `api.github.com` URLs do not fall back. They fail with the
+first. A 404 or 410 is final: the file is gone, so it fails with that cause instead of falling
+back. Repo root, tree, release and `api.github.com` URLs do not fall back. They fail with the
 cause named in the error (for example `GitHub fast-path fetch failed: GitHub API error: 404 Not Found`). Details in
 [docs/tools.md](docs/tools.md#github-urls).
 
@@ -228,8 +229,8 @@ flowchart TD
     cache -->|miss| github
     github -->|yes| gh_fetch
     github -->|no| llms
-    gh_fetch -->|"fails: blob / raw file URL"| llms
-    gh_fetch -->|"fails: repo root / tree / releases / api"| gh_err
+    gh_fetch -->|"fails: blob / raw file URL\n(not 404 / 410)"| llms
+    gh_fetch -->|"fails: repo root / tree / releases / api,\nor a file 404 / 410"| gh_err
     llms -->|yes| llms_fetch
     llms -->|no| kiwix
     kiwix -->|yes| kiwix_fetch

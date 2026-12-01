@@ -105,7 +105,7 @@ async function rerank(
  * Run a telemetry call that must not change the outcome it describes. A span
  * attribute or a histogram that throws is logged and dropped: until 4.1.1 the
  * success path's telemetry sat inside its `try`, so a throwing observer turned
- * a successful rerank into the SearXNG-order fallback (#1578, F-05/CR-01).
+ * a successful rerank into the SearXNG-order fallback (vikunja#1578, F-05/CR-01).
  */
 function observe(what: string, fn: () => void): void {
   try {
@@ -140,7 +140,7 @@ export async function rerankWithFallback(
   // capability line (vikunja#695).
   //
   // Ahead of the span, not inside it: no reranker means no rerank work, and a
-  // span wraps work, not a call site (#1578, CR-06).
+  // span wraps work, not a call site (vikunja#1578, CR-06).
   if (RERANKER_URL === "") return results.slice(0, topN);
 
   return withSpan(
@@ -173,7 +173,7 @@ export async function rerankWithFallback(
       // 4.1.0 recorded applied=true here, which the usage checkpoint would
       // count as a reranked search. The span stays (rerank.candidates=0 is
       // the data point) rather than being skipped like the no-reranker case,
-      // so empty pools remain countable (#1578, CR-06).
+      // so empty pools remain countable (vikunja#1578, CR-06).
       if (results.length === 0) {
         mark(false, 0);
         return [];

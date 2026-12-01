@@ -99,7 +99,7 @@ describe("rerank span and top-score histogram", () => {
     expect(degradeCalls()).toEqual([]);
   });
 
-  // #1578, CR-06: 4.1.0 recorded applied=true for an empty pool, although no
+  // vikunja#1578, CR-06: 4.1.0 recorded applied=true for an empty pool, although no
   // request is sent. The span stays, so empty pools remain countable.
   it("an empty pool is applied=false, sends no request, records no histogram point", async () => {
     vi.stubEnv("RERANKER_URL", "http://reranker.example:8787");
@@ -132,7 +132,7 @@ describe("rerank span and top-score histogram", () => {
     expect(recordHistogram).toHaveBeenCalledWith("rerank_top_score", 0.3);
   });
 
-  // #1578, CR-06: no reranker is no rerank work, so no span. 4.1.0 opened
+  // vikunja#1578, CR-06: no reranker is no rerank work, so no span. 4.1.0 opened
   // one and marked it applied=false.
   it('RERANKER_URL="" opens no rerank span and is not a degrade', async () => {
     vi.stubEnv("RERANKER_URL", "");
@@ -146,7 +146,7 @@ describe("rerank span and top-score histogram", () => {
     expect(recordHistogram).not.toHaveBeenCalled();
   });
 
-  // #1578, F-05/CR-01: the success path's telemetry sat inside its try, so a
+  // vikunja#1578, F-05/CR-01: the success path's telemetry sat inside its try, so a
   // throwing observer turned a successful rerank into the fallback.
   it("a throwing histogram leaves a successful rerank successful", async () => {
     vi.stubEnv("RERANKER_URL", "http://reranker.example:8787");

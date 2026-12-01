@@ -2,7 +2,7 @@
   "_captured": {
     "captured": "2026-12-01",
     "crawl4ai_version": "0.9.3",
-    "source": "POST /crawl {\"urls\":[\"https://github.com/jsdom/jsdom/blob/main/Changelog.md\"]} on the deployed unclecode/crawl4ai:0.9.3, bearer set (the file was deleted upstream; #1579)",
+    "source": "POST /crawl {\"urls\":[\"https://github.com/jsdom/jsdom/blob/main/Changelog.md\"]} on the deployed unclecode/crawl4ai:0.9.3, bearer set (the file was deleted upstream; vikunja#1579)",
     "note": "Trimmed to the fields this tier reads plus status_code; nesting is unmodified. Markdown cut to its first 400 chars, html elided for size."
   },
   "success": true,

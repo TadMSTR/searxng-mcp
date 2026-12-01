@@ -273,7 +273,7 @@ describe("fetchPage — GitHub fast-path failure", () => {
   );
 
   // 503 rather than the 404 this test used until 4.1.1: a 404 no longer falls
-  // back (#1579, below). An upstream error is the case the fallback is for.
+  // back (vikunja#1579, below). An upstream error is the case the fallback is for.
   it("blob: a fast-path 503 falls through to tier 1, which serves it", async () => {
     githubFetchMock.mockRejectedValueOnce(
       new GithubHttpError(
@@ -329,7 +329,7 @@ describe("fetchPage — GitHub fast-path failure", () => {
     );
   });
 
-  // #1579: a deleted file fell back to the cascade, and tier 2 served and
+  // vikunja#1579: a deleted file fell back to the cascade, and tier 2 served and
   // cached GitHub's "File not found" page as its content.
   it.each([
     ["blob", 404, BLOB, "404 Not Found"],

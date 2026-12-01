@@ -202,7 +202,7 @@ describe("fetch span: what served the page", () => {
   });
 });
 
-// #1578, CR-02: an entry with a non-string `text` reported a cache hit, then
+// vikunja#1578, CR-02: an entry with a non-string `text` reported a cache hit, then
 // threw on slice() and ran the live cascade, so onServed fired twice.
 describe("fetch cache: a corrupt entry is a miss", () => {
   it.each([
@@ -230,7 +230,7 @@ describe("fetch cache: a corrupt entry is a miss", () => {
   });
 });
 
-// #1578, F-05/CR-01: observers ran inside the success paths' try blocks.
+// vikunja#1578, F-05/CR-01: observers ran inside the success paths' try blocks.
 describe("fetch observers cannot change the outcome", () => {
   const throwing = () => {
     throw new Error("observer bug");
@@ -286,7 +286,7 @@ describe("fetch observers cannot change the outcome", () => {
   });
 });
 
-// #1578, CR-05: post_extract opened its span when neither source had HTML.
+// vikunja#1578, CR-05: post_extract opened its span when neither source had HTML.
 describe("post_extract span wraps extraction only", () => {
   it("opens no post_extract span when there is no HTML", async () => {
     tier1Fetch.mockResolvedValue({ title: "T", url: URL_, text: "plain" });

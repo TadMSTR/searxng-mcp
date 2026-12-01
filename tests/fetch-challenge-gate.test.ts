@@ -393,7 +393,7 @@ describe("fetchPage — the solver gate", () => {
     expect(solverFetchMock).not.toHaveBeenCalled();
   });
 
-  // #1578, CR-04: a disabled solver ran inside its span and returned null, so
+  // vikunja#1578, CR-04: a disabled solver ran inside its span and returned null, so
   // traces showed solver_byparr work that never happened.
   it("a disabled solver opens no span and is not listed as attempted", async () => {
     vi.mocked(solverConfigured).mockReturnValue(false);

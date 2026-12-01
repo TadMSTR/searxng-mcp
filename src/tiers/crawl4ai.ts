@@ -190,7 +190,7 @@ function resultToTier(
   // with success:true and the page's own status in `status_code` (probed live,
   // 2026-12-01: a deleted GitHub file came back as status_code 404, titled
   // "File not found · GitHub"). Unchecked, that error page was served and
-  // cached as content (#1579). Same rule as Firecrawl v2's page status.
+  // cached as content (vikunja#1579). Same rule as Firecrawl v2's page status.
   const pageStatus = result?.status_code;
   if (typeof pageStatus === "number" && !isCleanPageStatus(pageStatus)) {
     throw new Crawl4aiError(`Crawl4AI page status: ${pageStatus}`);

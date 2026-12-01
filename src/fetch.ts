@@ -230,7 +230,7 @@ const FETCH_STORE_CEILING = 40000;
  * so that it cannot change the outcome it reports. Until 4.1.1 they ran
  * inside the success paths' `try` blocks: a throwing onServed on a cache hit
  * fell into the corrupt-entry catch and refetched (firing onServed twice), and
- * on a served page it rejected the fetch (#1578, F-05/CR-01).
+ * on a served page it rejected the fetch (vikunja#1578, F-05/CR-01).
  */
 function observe(what: string, fn: () => void): void {
   try {
@@ -327,7 +327,7 @@ export async function fetchPage(
     // The entry's shape is checked before anything reports a hit. 4.1.0 only
     // caught a JSON.parse failure: an entry whose `text` was not a string
     // reported a cache hit (span attributes, onServed), then threw on slice()
-    // and ran the live cascade, so onServed fired twice (#1578, CR-02). A
+    // and ran the live cascade, so onServed fired twice (vikunja#1578, CR-02). A
     // corrupt entry is a miss, and the live fetch overwrites it.
     const r = cached ? parseCachedPage(cached) : null;
     if (r) {
@@ -379,7 +379,7 @@ export async function fetchPage(
         // A 404 or 410 means the file is gone (or private, which GitHub also
         // answers 404). A cascade tier can only render GitHub's "File not
         // found" page for it, and until 4.1.1 tier 2 served and cached that
-        // page as the content (#1579), which also hid this cause and showed a
+        // page as the content (vikunja#1579), which also hid this cause and showed a
         // private repo's 404 page rather than an error (audit F-03 of 4.1.0).
         // The fallback stays for 403, 429, 5xx, timeouts and network errors,
         // where the file may well exist.
@@ -773,7 +773,7 @@ export async function fetchPage(
         // A disabled solver is not attempted at all: no span, no tier attempt,
         // no "solver_byparr: attempted, no content" in the error list. Until
         // 4.1.1 solverFetch returned null inside its span, so traces showed
-        // solver work that never ran (#1578, CR-04).
+        // solver work that never ran (vikunja#1578, CR-04).
         if (!fetched && challengeDetected && solverConfigured()) {
           console.error(
             `[searxng-mcp] fetch solver_byparr attempt url=${logUrl}`,
@@ -844,7 +844,7 @@ export async function fetchPage(
         const metadataHtml = await metadataHtmlPromise;
         recordMetadataFetchAttempt(url, metadataHtml !== null).catch(() => {});
         // No HTML from either source means nothing to extract, and no span:
-        // a GitHub raw file served by the raw tier is the common case (#1578,
+        // a GitHub raw file served by the raw tier is the common case (vikunja#1578,
         // CR-05). applyPostExtract makes the same test and returns the page.
         result =
           (metadataHtml ?? tierFetched.html)
