@@ -98,6 +98,21 @@ export class GithubFastPathError extends Error {
   }
 }
 
+/**
+ * GitHub answered with an error status. The status is carried as data so a
+ * caller can act on it without parsing it back out of the message, which stays
+ * the same "<prefix>: <status> <statusText>" it always was.
+ */
+export class GithubHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "GithubHttpError";
+  }
+}
+
 /** API path suffix for a github.com release page, or null for shapes this tier
  * does not serve (e.g. `/releases/download/...` asset links). `rest` is
  * decoded (see decodeSegment); each tag segment is encoded on its own. */
@@ -425,7 +440,10 @@ async function fetchWithRedirectGuard(
     throw new Error(`${errorPrefix}: redirect not followed (${res.status})`);
   }
   if (!res.ok)
-    throw new Error(`${errorPrefix}: ${res.status} ${res.statusText}`);
+    throw new GithubHttpError(
+      `${errorPrefix}: ${res.status} ${res.statusText}`,
+      res.status,
+    );
   return res;
 }
 

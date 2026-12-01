@@ -5,6 +5,7 @@ import {
 } from "../extractors/readability.js";
 import {
   type FetchTuning,
+  isCleanPageStatus,
   readBoundedText,
   type TierResult,
 } from "../fetch-utils.js";
@@ -185,6 +186,15 @@ function resultToTier(
   maxChars: number,
   preferFit: boolean,
 ): TierResult | null {
+  // The crawl succeeding says nothing about the page: 0.9.3 answers a 404 page
+  // with success:true and the page's own status in `status_code` (probed live,
+  // 2026-12-01: a deleted GitHub file came back as status_code 404, titled
+  // "File not found · GitHub"). Unchecked, that error page was served and
+  // cached as content (#1579). Same rule as Firecrawl v2's page status.
+  const pageStatus = result?.status_code;
+  if (typeof pageStatus === "number" && !isCleanPageStatus(pageStatus)) {
+    throw new Crawl4aiError(`Crawl4AI page status: ${pageStatus}`);
+  }
   const md = result?.markdown as Record<string, string> | null;
   const mdRaw = preferFit
     ? md?.fit_markdown || md?.raw_markdown

@@ -2,6 +2,7 @@ export { applyTier2Readability, crawl4aiFetch } from "./crawl4ai.js";
 export { firecrawlScrape } from "./firecrawl.js";
 export {
   GithubFastPathError,
+  GithubHttpError,
   githubFallsBackToCascade,
   githubFetch,
   isGithubFastPathUrl,

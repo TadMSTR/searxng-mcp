@@ -45,6 +45,7 @@ type OpenApi = {
 const oa093 = fixture("crawl4ai-0.9.3-openapi") as OpenApi;
 const oa086 = fixture("crawl4ai-0.8.6-openapi") as OpenApi;
 const sync093 = fixture("crawl4ai-0.9.3-crawl-sync");
+const sync093NotFound = fixture("crawl4ai-0.9.3-crawl-sync-404");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -100,6 +101,60 @@ describe("0.9.3 synchronous response shape", () => {
     expect(md.raw_markdown).toBeTruthy();
     expect(md.fit_markdown).toBeDefined();
   });
+});
+
+// #1579: 0.9.3 answers a 404 page with success:true and the page's status in
+// status_code. The tier served that page (GitHub's "File not found") as content.
+describe("0.9.3 page status", () => {
+  it("is a tier failure naming the status for a 404 page, captured live", async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify(sync093NotFound), { status: 200 }),
+    );
+
+    await expect(
+      crawl4aiFetch("https://github.com/jsdom/jsdom/blob/main/Changelog.md"),
+    ).rejects.toThrow("Crawl4AI page status: 404");
+  });
+
+  it("is a tier failure inside a completed job's envelope too", async () => {
+    mockFetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ task_id: "crawl_404" }), { status: 202 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            task_id: "crawl_404",
+            status: "completed",
+            result: sync093NotFound,
+          }),
+          { status: 200 },
+        ),
+      );
+
+    await expect(
+      crawl4aiFetch("https://github.com/jsdom/jsdom/blob/main/Changelog.md"),
+    ).rejects.toThrow("Crawl4AI page status: 404");
+  }, 10_000);
+
+  it.each([200, 304])(
+    "leaves a status_code %i page as it was",
+    async (code) => {
+      const results = sync093.results as Record<string, unknown>[];
+      const withStatus = {
+        ...sync093,
+        results: [{ ...results[0], status_code: code }],
+      };
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify(withStatus), { status: 200 }),
+      );
+
+      const result = await crawl4aiFetch("https://example.com");
+
+      expect(result?.title).toBe("Example Domain");
+      expect(result?.text.length).toBeGreaterThan(0);
+    },
+  );
 });
 
 describe("0.9.x error shapes", () => {

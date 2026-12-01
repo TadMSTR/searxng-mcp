@@ -5,6 +5,7 @@ import {
 } from "../config.js";
 import {
   type FetchTuning,
+  isCleanPageStatus,
   readBoundedText,
   type TierResult,
 } from "../fetch-utils.js";
@@ -14,15 +15,6 @@ import {
   firecrawlSupportsActions,
 } from "../firecrawl-api.js";
 import type { FirecrawlScrapeResponse } from "../types.js";
-
-/**
- * A page-level status that counts as a clean load. Anything else is the page
- * failing, not the tier — 2xx plus 304, which a conditional request can return
- * with a body served from cache.
- */
-function isCleanPageStatus(status: number): boolean {
-  return (status >= 200 && status < 300) || status === 304;
-}
 
 export async function firecrawlScrape(
   url: string,

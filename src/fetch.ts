@@ -32,6 +32,7 @@ import { assertResolvedPublic } from "./ssrf-guard.js";
 import {
   fetchRawHtmlForMetadata,
   GithubFastPathError,
+  GithubHttpError,
   githubFallsBackToCascade,
   githubFetch,
   isGithubFastPathUrl,
@@ -316,10 +317,15 @@ export async function fetchPage(
       // had been deleted upstream looked exactly like a token or rewrite
       // fault, and was investigated as one.
       let ghOutcome: TierOutcome | undefined;
+      let ghStatus: number | undefined;
       const gh = await runTier<TierResult | null>(
         "github",
         url,
-        () => githubFetch(url, storeChars),
+        () =>
+          githubFetch(url, storeChars).catch((err: unknown) => {
+            if (err instanceof GithubHttpError) ghStatus = err.status;
+            throw err;
+          }),
         undefined,
         (o) => {
           ghOutcome = o;
@@ -329,7 +335,15 @@ export async function fetchPage(
         result = gh;
       } else {
         const reason = ghOutcome?.reason ?? "attempted, no content";
-        if (!githubFallsBackToCascade(url)) {
+        // A 404 or 410 means the file is gone (or private, which GitHub also
+        // answers 404). A cascade tier can only render GitHub's "File not
+        // found" page for it, and until 4.1.1 tier 2 served and cached that
+        // page as the content (#1579), which also hid this cause and showed a
+        // private repo's 404 page rather than an error (audit F-03 of 4.1.0).
+        // The fallback stays for 403, 429, 5xx, timeouts and network errors,
+        // where the file may well exist.
+        const gone = ghStatus === 404 || ghStatus === 410;
+        if (gone || !githubFallsBackToCascade(url)) {
           const err = new GithubFastPathError(reason);
           events.error({
             stage: "fetch",
