@@ -6,6 +6,7 @@
 // occurrence. The rerank span gained the numbers the checkpoint needs to tune
 // min_score: whether the reranker ran, and what it scored.
 
+import type { Span } from "@opentelemetry/api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const spans = vi.hoisted(() => ({
@@ -168,13 +169,14 @@ describe("rerank span and top-score histogram", () => {
     vi.stubEnv("RERANKER_URL", "http://reranker.example:8787");
     stubReranker([0.1, 0.9, 0.5]);
     const { withSpan } = await import("../src/observability.js");
-    vi.mocked(withSpan).mockImplementationOnce(
-      (_n: string, _a: unknown, fn: (s: unknown) => unknown): unknown =>
-        fn({
-          setAttributes: () => {
-            throw new Error("span ended");
-          },
-        }),
+    // Typed through withSpan's own signature so tsc -p tsconfig.test.json
+    // accepts it: the fake span carries only the one method under test.
+    vi.mocked(withSpan).mockImplementationOnce(async (_n, _a, fn) =>
+      fn({
+        setAttributes: () => {
+          throw new Error("span ended");
+        },
+      } as unknown as Span),
     );
     const { rerankWithFallback } = await import("../src/reranker.js");
 

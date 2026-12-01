@@ -1,3 +1,4 @@
+import { assertNoChallengeBody, ChallengeDetectedError } from "../challenge.js";
 import { CRAWL4AI_API_TOKEN, CRAWL4AI_URL } from "../config.js";
 import {
   preferReadability,
@@ -191,20 +192,25 @@ function resultToTier(
   // 2026-12-01: a deleted GitHub file came back as status_code 404, titled
   // "File not found · GitHub"). Unchecked, that error page was served and
   // cached as content (vikunja#1579). Same rule as Firecrawl v2's page status.
-  const pageStatus = result?.status_code;
-  if (typeof pageStatus === "number" && !isCleanPageStatus(pageStatus)) {
-    throw new Crawl4aiError(`Crawl4AI page status: ${pageStatus}`);
-  }
   const md = result?.markdown as Record<string, string> | null;
   const mdRaw = preferFit
     ? md?.fit_markdown || md?.raw_markdown
     : md?.raw_markdown || md?.fit_markdown;
+  const html =
+    typeof result?.html === "string" ? (result.html as string) : undefined;
+  const pageStatus = result?.status_code;
+  if (typeof pageStatus === "number" && !isCleanPageStatus(pageStatus)) {
+    // Challenge first: Cloudflare serves its interstitial as 403 or 503, and
+    // tier 2's wrapper never sees a page this throws on. Without this, a
+    // challenge was booked as a plain tier error and did not arm the solver
+    // (4.1.1 audit F-01). Tier 3 orders the two checks the same way.
+    assertNoChallengeBody(html, mdRaw);
+    throw new Crawl4aiError(`Crawl4AI page status: ${pageStatus}`);
+  }
   const text = (mdRaw ?? "").slice(0, maxChars);
   if (!text) return null;
   const metadata = result?.metadata as Record<string, string> | null;
   const title = metadata?.title || url;
-  const html =
-    typeof result?.html === "string" ? (result.html as string) : undefined;
   return { title, url, text, html };
 }
 
@@ -453,7 +459,10 @@ export async function crawl4aiFetch(
     // null here would be the only symptom of a dead tier.
     // Already described by this tier — re-wrapping produced the duplicated
     // "Crawl4AI: Crawl4AI error: 401 …" that the live 0.9.3 probe surfaced.
-    if (err instanceof Crawl4aiError) throw err;
+    // A challenge raised by resultToTier passes through unwrapped, so runTier
+    // still books it as a challenge miss.
+    if (err instanceof Crawl4aiError || err instanceof ChallengeDetectedError)
+      throw err;
     if (err instanceof Error && err.name === "AbortError") {
       throw new Crawl4aiError("Crawl4AI timeout after 45s");
     }
