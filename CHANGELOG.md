@@ -24,7 +24,8 @@ unchanged.
 - **Crawl4AI served error pages as content.** 0.9.3 reports a 404 page as a successful crawl
   with the page's own status in `status_code`. The tier now fails a page whose status is not
   2xx or 304, with the reason `Crawl4AI page status: <code>`, the same rule Firecrawl v2's
-  tier already applied.
+  tier already applied. A Cloudflare challenge page served as 403 or 503 is still detected
+  as a challenge first, so it arms the solver as before.
 - **Spans opened where no work ran** (vikunja#1578): `solver_byparr` when the solver is disabled
   (it is no longer attempted at all, so it also leaves the error list), `post_extract` when
   there is no HTML to extract, and `rerank` when `RERANKER_URL` is empty.
