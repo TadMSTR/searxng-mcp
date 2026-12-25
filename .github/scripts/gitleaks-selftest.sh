@@ -52,6 +52,11 @@
 #    gitleaks or git upgrade ever reads those paths anyway, that control goes
 #    red, and the probe needs re-measuring rather than trusting.
 #
+# 6. THE SCANNED TREE CHOOSES NO SUPPRESSION OF ITS OWN. An inline allow marker
+#    anywhere in history, or a root .gitleaksignore, fails the self-test. Both
+#    are honoured by gitleaks whatever .gitleaks.toml says. In the `tree` job the
+#    checkout is shallow, so only the `history` job's run sees all of history.
+#
 # WHAT THIS DELIBERATELY DOES NOT CHECK.
 #
 # The rest of gitleaks' bundled ruleset. The entropy-scored rules are the flaky
@@ -78,11 +83,31 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 1
 fi
 
-probe_root="${RUNNER_TEMP:-/tmp}/gitleaks-selftest.$$"
-trap 'rm -rf "$probe_root"' EXIT
-mkdir -p "$probe_root"
+# A fresh directory from mktemp, not a name built from the PID: a predictable path under
+# a shared /tmp can be created first by someone else, and `mkdir -p` would reuse it.
+probe_root="$(mktemp -d "${RUNNER_TEMP:-/tmp}/gitleaks-selftest.XXXXXX")"
+trap 'rm -rf -- "$probe_root"' EXIT
 
 fail=0
+
+# Suppressions the scanned tree chooses for itself (measured with 8.30.1): gitleaks skips a
+# finding on a line carrying its inline allow marker, and one whose fingerprint is in a
+# root .gitleaksignore, read with no flag. A PR could add either to silence its own finding,
+# and no config check sees it. Neither is used here, so either is a failure: one added
+# later is seen and reviewed. The marker is assembled, because a line holding it is itself
+# exempt from the scan. The history search uses the history scan's own options.
+allow_marker="gitleaks"":allow"
+if [ -e .gitleaksignore ]; then
+  echo "::error::a root .gitleaksignore exists: its fingerprints suppress findings"
+  fail=1
+fi
+marked="$(git log --all --full-history -m --text --format=%H -G "$allow_marker" | sort -u)"
+if [ -n "$marked" ]; then
+  echo "::error::$(printf '%s\n' "$marked" | grep -c .) commit(s) add or remove a line holding gitleaks' inline allow marker, first ${marked:0:12}: that line is exempt from the scan"
+  fail=1
+else
+  echo "ok: no inline allow marker in history and no .gitleaksignore"
+fi
 
 # Runs gitleaks over a one-file directory and asserts which rules matched.
 #   $1 label   $2 expected RuleID, or "" to expect no findings at all

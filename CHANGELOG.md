@@ -34,7 +34,10 @@ CI and repository metadata only; nothing in the images or the server changes.
   `private-key`. The workflow's history command and PR-head fetch are asserted exactly.
   A homelab-rule value under a `-diff` path must be found by the history scan, and a
   control without `--text` must miss it. Each exempt EasyList value is planted on a fresh
-  commit, where it must be reported, and on a listed one, where it must not.
+  commit, where it must be reported, and on a listed one, where it must not. It also fails
+  on a suppression the scanned tree chooses for itself: gitleaks' inline allow marker
+  anywhere in history, or a root `.gitleaksignore`. Its scratch directory now comes from
+  `mktemp -d` rather than a PID-based name.
 - **Dependabot `docker` ecosystem** for all five Dockerfiles (`/` and the four under
   `docker/`), weekly, majors ignored (repo standard F14).
 
