@@ -52,10 +52,12 @@ repos:
   # .github/actions/install-gitleaks/action.yml.
   #
   # The hook runs `gitleaks git --pre-commit --redact --staged`, reading the
-  # staged diff; CI runs `gitleaks dir .` over the whole tree. Different scopes on
-  # purpose — locally you want what you are about to commit, in CI you want
-  # everything that is there — and neither can pass something the other would
-  # reject, because both load the same .gitleaks.toml from the repo root.
+  # staged diff; CI runs `gitleaks dir .` over the whole tree and `gitleaks git`
+  # over the full history and every PR head. Different scopes on purpose — locally
+  # you want what you are about to commit, in CI you want everything that is there
+  # and everything that ever was — and all three load the same .gitleaks.toml from
+  # the repo root. Its one commit-scoped exemption applies only where a commit is
+  # known: to the history scan, not to the tree or a staged diff.
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:

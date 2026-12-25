@@ -6,6 +6,12 @@
 # reviewed, and an over-configured reviewer is harder to reason about than a default one.
 # Add a key only when a default has actually cost a build something.
 
+# Inherit the organization settings, then override them with the keys below. Without it,
+# this file replaces the organization's configuration outright, and an organization-wide
+# setting added later never reaches this repo (repo standard F9). A value set here still
+# wins; lists (path_filters, path_instructions) combine with the organization's.
+inheritance: true
+
 reviews:
   auto_review:
     # Off. Every review of this repo is an explicit `@coderabbitai full review`.
@@ -17,16 +23,17 @@ reviews:
     # first spends a review from an hourly allowance shared by every repo under
     # one account.
     #
-    # This key is set here, not only in the organization settings, because a repository
-    # file outranks the organization settings and nothing here says `inheritance: true`.
-    # This repo is also over the star count that makes review automatic after the trial.
-    # Without this key it would be the one repo still reviewed on every push.
+    # This key is set here, not only in the organization settings, because a key in a
+    # repository file outranks the organization's, `inheritance: true` included: it fills
+    # in what this file leaves out, never what it sets. This repo is also over the star
+    # count that makes review automatic after the trial, so keeping the key here keeps it
+    # off whatever the organization setting says.
     enabled: false
 
-  # Off, like the organization setting this repo doesn't inherit (no `inheritance: true`).
-  # With automatic review off, every untriggered PR here got a "Review skipped" status
-  # comment that says nothing a reader needs. The org-wide setting silenced those on every
-  # other repo; this repo's own file outranks it, so it carries the key itself.
+  # Off, the same as the organization setting. With automatic review off, every
+  # untriggered PR here got a "Review skipped" status comment that says nothing a reader
+  # needs. The key stays here as well as being inherited: a repository key outranks the
+  # organization's, so this repo's behaviour does not depend on the org setting staying.
   review_status: false
 
   pre_merge_checks:

@@ -1,6 +1,6 @@
 # Dependabot configuration.
 #
-# Two ecosystems, both weekly. The shape deliberately mirrors what the wider MCP
+# Three ecosystems (npm, docker, github-actions), all weekly. The shape deliberately mirrors what the wider MCP
 # server ecosystem converges on rather than inventing something local.
 #
 # Majors are ignored on purpose, for every dependency. A semver-major bump is a
@@ -63,10 +63,35 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
+  # Every Dockerfile in the repo: the server image at the root and the four sidecar
+  # images under docker/. Each base image is digest-pinned, and a digest pin never
+  # floats, which is the point and also exactly what goes stale in silence without
+  # something proposing bumps. The root Dockerfile names its base through
+  # ARG NODE_IMAGE. One version-update PR per directory at most, hence the limit.
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/docker/adblock-proxy"
+      - "/docker/playwright-adblock"
+      - "/docker/puppeteer-adblock"
+      - "/docker/reranker"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    # Explicit, and sized to the groups below: every action joins one of two version
+    # groups (codeql-action, then github-actions for the rest), so version updates can
+    # open at most 2 PRs. Security updates are outside this limit (GitHub holds them to
+    # a fixed 10). At the default cap Dependabot silently holds a bump back rather than
+    # queueing it (vikunja#932, vikunja#937). Re-size this if a group is added.
+    open-pull-requests-limit: 2
     # Actions are SHA-pinned in this repo (see .github/workflows/*.yml).
     # Dependabot understands SHA pins and will bump the SHA while updating the
     # trailing version comment, so pinning does not cost us update coverage.
@@ -96,7 +121,17 @@ updates:
     # updates only, and Dependabot never groups security updates together with
     # version ones. Omitting the second entry would leave the exact same shatter
     # on the security channel — the channel where an un-mergeable PR matters most.
+    #
+    # codeql-action gets its own pair, ABOVE the `*` pair, because a dependency joins
+    # the first group it matches. init, analyze and upload-sarif then always move
+    # together and apart from the rest, so a bad codeql-action release cannot hold
+    # every other action bump behind it (repo standard F10).
     groups:
+      codeql-action:
+        patterns: ["github/codeql-action*"]
+      codeql-action-security:
+        applies-to: security-updates
+        patterns: ["github/codeql-action*"]
       github-actions:
         patterns: ["*"]
       github-actions-security:

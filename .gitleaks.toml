@@ -22,13 +22,47 @@ description = "Real internal IPs (10.10.1.x range)"
 regex = '''10\.10\.1\.\d{1,3}'''
 tags = ["homelab", "internal-ip"]
 
-[allowlist]
-description = "Known-safe placeholder patterns"
+# Placeholders, scoped by targetRules to the three rules above ONLY. Until 2026-12-24 this
+# was a global [allowlist], which also covered every default rule, and it held
+# '''\$\{.*\}''': measured with gitleaks 8.30.1 (agent-bus, 2026-12-16), a private key whose
+# body contained `${` exited 0 under that entry and 42 under the defaults. None of the three
+# rule patterns can match `${`, so the entry is gone rather than narrowed, and so are the
+# two IP placeholders, which no rule here can match either.
+#
+# regexTarget = "secret": an entry must match what the rule matched, not the line around
+# it. Measured against these three patterns, none of the placeholders below can be part
+# of such a match today, so this entry excuses nothing yet. It is kept so that a rule
+# widened to cover a placeholder (agent-bus's patterns include `your-domain`) stays quiet
+# on documentation. .github/scripts/gitleaks-selftest.sh proves it cannot reach a default
+# rule: a private key holding a placeholder is still reported.
+[[allowlists]]
+description = "Documentation placeholders for the homelab rules"
+targetRules = ["ntfy-real-channel", "internal-domain", "real-internal-ip"]
+regexTarget = "secret"
 regexes = [
-    '''192\.168\.x\.x''',
-    '''10\.10\.x\.x''',
-    '''\$\{.*\}''',
     '''your-domain''',
-    '''example\.com''',
     '''yourdomain''',
+    '''example\.com''',
+]
+
+# Two upstream git commit SHAs (40 hex) quoted in comment lines of the vendored EasyList,
+# docker/playwright-adblock/lists/easylist.txt, which the default sourcegraph-access-token
+# rule reports. They are not credentials, and there is nothing to rotate. Every scheduled
+# history scan failed on them from 2026-09-27 to 2026-12-20; later list refreshes dropped
+# the lines, so only history holds them. Exempt by exact value, in exactly the commits that
+# hold them (condition AND): 76c9969 is main (#50), f94977c is PR #50's head, efe46b4 is
+# held only by refs/pull/24/merge. The same value on any other commit is still reported,
+# and the self-test plants one to prove it. Decided by the maintainer, 2026-12-24.
+[[allowlists]]
+description = "Upstream commit SHAs quoted in the vendored EasyList (not credentials)"
+condition = "AND"
+regexTarget = "secret"
+commits = [
+    "76c996991cda0606ad45b222049e638ef7839487",
+    "f94977c7a7cc88795603e6c2465f7e5d1ae520b5",
+    "efe46b4e14713d2c6b3e20f849bf627032451f94",
+]
+regexes = [
+    '''^536a079d5530e17c3ab45282946a9b48b4d23cb2$''',
+    '''^934912b3e760e068a91cd6cb502096a55ab1ca16$''',
 ]
