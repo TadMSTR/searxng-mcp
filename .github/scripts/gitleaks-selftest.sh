@@ -33,13 +33,33 @@
 #    false green. Both probes below are regex rules with no entropy term, which is
 #    why they fire every time.
 #
+# 4. THE ALLOWLISTS REACH ONLY WHAT THEY NAME. .gitleaks.toml used to carry a
+#    GLOBAL allowlist holding '''\$\{.*\}''', which also covered every default
+#    rule: a private key whose body held `${` scanned clean (measured, v8.30.1).
+#    So a default-rule probe runs too: a synthetic private key, its body at least
+#    the 64 characters the private-key rule needs (a truncated one never fires),
+#    holding `${` and then a placeholder. The private-key rule has no entropy
+#    term, so it fires every time. The exact-value exemption for the vendored
+#    EasyList is probed both ways: its value on a fresh commit is still reported,
+#    and on a commit the exemption lists it is not.
+#
+# 5. THE HISTORY SCAN IS THE ONE IN secret-scan.yml. Its command is asserted
+#    below, exactly, and the history probes run it with the same --log-opts.
+#    `--text` is what makes git print the diff of a path .gitattributes marks
+#    -diff or binary (otherwise "Binary files differ", and gitleaks reads
+#    nothing); `-m` is what makes it print a merge resolution. The -diff probe
+#    has a control that scans without --text and must find nothing: if a
+#    gitleaks or git upgrade ever reads those paths anyway, that control goes
+#    red, and the probe needs re-measuring rather than trusting.
+#
 # WHAT THIS DELIBERATELY DOES NOT CHECK.
 #
-# gitleaks' own bundled ruleset. There is no cheap deterministic trigger for it —
-# the entropy-scored rules are the flaky ones above, and the private-key rules did
-# not fire on a truncated fake key. That is upstream's test suite's job. What
-# matters here is the layer this repo adds, and if gitleaks were broken outright
-# the custom probes below would not fire either.
+# The rest of gitleaks' bundled ruleset. The entropy-scored rules are the flaky
+# ones above; that is upstream's test suite's job. Git LFS content: a path
+# .gitattributes routes through filter=lfs has only its pointer in history, so
+# nothing here or in the scan reads it (this repo does not use LFS). gitleaks'
+# default path allowlist, which useDefault brings in, skips some files outright
+# (images, PDFs, some lockfiles) even with --text.
 #
 # THE PROBE STRINGS ARE ASSEMBLED AT RUNTIME, NEVER WRITTEN AS LITERALS. This file
 # lives inside the tree the real scan reads, so a literal 10.10.1.x here would be
@@ -121,8 +141,132 @@ check internal-domain internal-domain  "$(printf 'u = https://searxng.%s.me/x' t
 # to one that works.
 check clean "" "SEARXNG_URL=http://searxng:8080"
 
+# A default rule, through every allowlist. The header and footer are split so this
+# file never holds a PEM marker; the body is synthetic and long enough to match.
+pem_head="-----BEGIN RSA PRIVATE"" KEY-----"
+pem_tail="-----END RSA PRIVATE"" KEY-----"
+pem_body="MIIEowIBAAKCAQEAx9Kq2mVb7TzR4nJ8pLw3sYd6HgF5cQa1BeN0"
+pem_rest="x9Kq2mVb7TzR4nJ8pLw3sYd6HgF5cQa1BeN0x9Kq2mVb7TzR4nJ8pLw3sYd6"
+# SC2016: the `${X}` is the probe. It must reach the file literally, unexpanded.
+# shellcheck disable=SC2016
+check key-dollar private-key \
+  "$(printf 'KEY = """%s\n%s${X}%s\n%s"""' "$pem_head" "$pem_body" "$pem_rest" "$pem_tail")"
+check key-placeholder private-key \
+  "$(printf 'KEY = """%s\n%syour-domain%s\n%s"""' "$pem_head" "$pem_body" "$pem_rest" "$pem_tail")"
+
+# --- History: the scan secret-scan.yml's history job runs --------------------------
+
+history_log_opts="--all --full-history -m --text"
+history_cmd="gitleaks git . --config .gitleaks.toml --no-banner --redact --verbose --log-opts=\"$history_log_opts\""
+pr_fetch="git fetch --no-tags origin '+refs/pull/*/head:refs/remotes/origin/pull/*'"
+workflow=.github/workflows/secret-scan.yml
+
+# Exactly once each, as whole `run:` lines. grep -F, so nothing in them is a pattern.
+for want in "run: $history_cmd" "run: $pr_fetch"; do
+  n="$(grep -cxF -- "        $want" "$workflow" || true)"
+  if [ "$n" != 1 ]; then
+    echo "::error::$workflow: expected exactly one line '$want', found $n — the history scan is not the one this self-test proves"
+    fail=1
+  else
+    echo "ok: $workflow runs '$want'"
+  fi
+done
+
+# A throwaway repository holding .gitleaks.toml, for one history probe.
+new_repo() {
+  local dir="$probe_root/$1"
+  mkdir -p "$dir"
+  git -C "$dir" init -q -b main
+  cp .gitleaks.toml "$dir/"
+  git_in "$dir" add -A
+  git_in "$dir" commit -qm base
+}
+git_in() {
+  local dir="$1"
+  shift
+  git -C "$dir" -c user.email=selftest@example.invalid -c user.name=selftest \
+    -c commit.gpgsign=false "$@"
+}
+# Commit $3 to $2 in repo $1, then remove it, so it exists only in history.
+plant() {
+  printf '%s\n' "$3" > "$1/$2"
+  git_in "$1" add -A
+  git_in "$1" commit -qm plant
+  git_in "$1" rm -q "$2"
+  git_in "$1" commit -qm removed
+}
+
+# Runs the history scan over repo $2 and asserts which rules matched.
+#   $1 label   $2 repo   $3 expected RuleID, or ""   $4 --log-opts   $5 config (optional)
+check_history() {
+  local label="$1"
+  local repo="$2"
+  local want="$3"
+  local log_opts="$4"
+  local config="${5:-$repo/.gitleaks.toml}"
+  local report="$probe_root/$label.json"
+  gitleaks git "$repo" --config "$config" --no-banner --redact \
+    --log-opts="$log_opts" --report-format json --report-path "$report" >/dev/null 2>&1 || true
+  if [ ! -f "$report" ]; then
+    echo "::error::history probe '$label': gitleaks wrote no report — it did not run as expected"
+    fail=1
+    return
+  fi
+  local got
+  got="$(jq -r '[.[].RuleID] | unique | join(",")' "$report")"
+  if [ -z "$want" ]; then
+    if [ -n "$got" ]; then
+      echo "::error::history probe '$label': expected no findings, got [$got]"
+      fail=1
+    else
+      echo "ok: history probe '$label' found nothing, as it must"
+    fi
+    return
+  fi
+  case ",$got," in
+    *",$want,"*) echo "ok: history probe '$label' matched rule '$want', as it must" ;;
+    *) echo "::error::history probe '$label': expected rule '$want', got [${got:-none}]"
+       fail=1 ;;
+  esac
+}
+
+# A path .gitattributes marks -diff, holding a homelab-rule value. The attributes stay
+# in the tree: git applies the checkout's attributes to every commit's diff.
+new_repo nodiff
+printf 'probe.json -diff\n' > "$probe_root/nodiff/.gitattributes"
+git_in "$probe_root/nodiff" add .gitattributes
+git_in "$probe_root/nodiff" commit -qm attrs
+plant "$probe_root/nodiff" probe.json "$(printf 'SEARXNG_URL=http://10.10.%d.%d:8080' 1 42)"
+check_history nodiff "$probe_root/nodiff" real-internal-ip "$history_log_opts"
+check_history nodiff-without-text "$probe_root/nodiff" "" "${history_log_opts% --text}"
+
+# The EasyList exemption: each value it names, read from .gitleaks.toml so none is
+# written here. The rule only runs where one of its keywords appears, so the planted
+# list carries one, as the real list does.
+values="$(sed -nE "s/^ *'''\^([0-9a-f]{40})\\$''',?$/\1/p" .gitleaks.toml)"
+if [ "$(printf '%s\n' "$values" | grep -c .)" != 2 ]; then
+  echo "::error::expected 2 exempt EasyList values in .gitleaks.toml, found: $(printf '%s\n' "$values" | grep -c .)"
+  fail=1
+fi
+i=0
+for value in $values; do
+  i=$((i + 1))
+  new_repo "easylist-$i"
+  plant "$probe_root/easylist-$i" list.txt "$(printf '! sourcegraph.com##.ad\n! Commit: %s' "$value")"
+  check_history "easylist-$i-fresh-commit" "$probe_root/easylist-$i" \
+    sourcegraph-access-token "$history_log_opts"
+  # The other side: with this plant's commit listed in place of the first one, the
+  # same value is excused. Without it, an exemption that never matched would pass.
+  planted="$(git -C "$probe_root/easylist-$i" rev-parse HEAD~1)"
+  listed="$(sed -nE 's/^ *"([0-9a-f]{40})",?$/\1/p' .gitleaks.toml | head -n 1)"
+  sed "s/$listed/$planted/" .gitleaks.toml > "$probe_root/easylist-$i.toml"
+  check_history "easylist-$i-listed-commit" "$probe_root/easylist-$i" "" \
+    "$history_log_opts" "$probe_root/easylist-$i.toml"
+done
+
 if [ "$fail" != 0 ]; then
   echo "self-test failed: the scanner is not enforcing what this repo thinks it enforces" >&2
   exit 1
 fi
-echo "self-test: 2 rules fired, control clean — gitleaks and .gitleaks.toml are live"
+echo "self-test: 2 custom rules and the private-key rule fired, control clean; the history"
+echo "scan reads a -diff path and reports an exempt EasyList value off its listed commits"

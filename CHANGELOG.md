@@ -6,6 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+CI and repository metadata only; nothing in the images or the server changes.
+
+### Fixed
+
+- **The full-history secret scan had been red on every scheduled run since 2026-09-27,
+  and nothing reported it.** It found two upstream git commit SHAs quoted in comment lines
+  of the vendored EasyList (`docker/playwright-adblock/lists/easylist.txt`), which
+  gitleaks' default `sourcegraph-access-token` rule reports. They are not credentials.
+  `.gitleaks.toml` now exempts those exact values in the three commits that hold them
+  (`condition = "AND"`); the same value on any other commit is still reported.
+- **`.gitleaks.toml`'s allowlist reached every default rule.** It was a global
+  `[allowlist]` holding `'''\$\{.*\}'''`, under which a private key whose body contained
+  `${` scanned clean (measured, gitleaks 8.30.1). It is now an `[[allowlists]]` entry
+  scoped by `targetRules` to this repo's three homelab rules, with `regexTarget =
+  "secret"`, the `${…}` entry and the two IP placeholders gone.
+- **The history scan now reads everything public.** `--log-opts="--all --full-history -m
+  --text"` adds merge resolutions (`-m`) and paths git would diff as binary (`--text`),
+  and every PR head is fetched first: GitHub keeps `refs/pull/<n>/head` after a branch is
+  deleted. It runs on every push to `main` and every pull request as well as weekly, so a
+  secret committed and removed inside a PR is caught before the PR merges, not after.
+
+### Added
+
+- **`gitleaks-selftest.sh` probes the default rules and the history scan.** A synthetic
+  private key holding `${`, and one holding a placeholder, must each be reported by
+  `private-key`. The workflow's history command and PR-head fetch are asserted exactly.
+  A homelab-rule value under a `-diff` path must be found by the history scan, and a
+  control without `--text` must miss it. Each exempt EasyList value is planted on a fresh
+  commit, where it must be reported, and on a listed one, where it must not.
+- **Dependabot `docker` ecosystem** for all five Dockerfiles (`/` and the four under
+  `docker/`), weekly, majors ignored (repo standard F14).
+
+### Changed
+
+- **Dependabot github-actions** has an explicit `open-pull-requests-limit` (2, one per
+  version group), and a `codeql-action` / `codeql-action-security` group pair above the
+  `*` pair, so CodeQL's subpaths move together and apart from the rest (repo standard F10).
+- **`.coderabbit.yaml` sets `inheritance: true`** (repo standard F9). The keys it already
+  set (automatic review off, review status off) still win over the organization's.
+
 ## [4.1.1] - 2026-12-01
 
 A deleted GitHub file is an error again instead of GitHub's "File not found" page, Crawl4AI
