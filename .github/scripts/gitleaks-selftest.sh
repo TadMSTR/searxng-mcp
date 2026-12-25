@@ -47,10 +47,17 @@
 #    below, exactly, and the history probes run it with the same --log-opts.
 #    `--text` is what makes git print the diff of a path .gitattributes marks
 #    -diff or binary (otherwise "Binary files differ", and gitleaks reads
-#    nothing); `-m` is what makes it print a merge resolution. The -diff probe
-#    has a control that scans without --text and must find nothing: if a
-#    gitleaks or git upgrade ever reads those paths anyway, that control goes
-#    red, and the probe needs re-measuring rather than trusting.
+#    nothing); `-m` is what makes it print a merge resolution. Each has a
+#    probe and a control: a -diff path, and a value that exists only in a
+#    hand-resolved merge conflict. Each control scans without its option and
+#    must find nothing: if a gitleaks or git upgrade ever reads those anyway,
+#    the control goes red, and the probe needs re-measuring rather than
+#    trusting.
+#
+#    Both lines must sit inside the `history` job, the PR-head fetch before
+#    this self-test (its marker search reads `git log --all`), and that job
+#    may carry no `if:`, `continue-on-error:` or `shell:` key anywhere: each
+#    is a way to keep the job green with the scan switched off.
 #
 # 6. THE SCANNED TREE CHOOSES NO SUPPRESSION OF ITS OWN. An inline allow marker
 #    anywhere in history, or a root .gitleaksignore, fails the self-test. Both
@@ -59,6 +66,8 @@
 #
 # WHAT THIS DELIBERATELY DOES NOT CHECK.
 #
+# The workflow is read as text, line by line, not parsed as YAML: a key written
+# in flow style or quoted (`"if":`) is not seen by the history-job key check.
 # The rest of gitleaks' bundled ruleset. The entropy-scored rules are the flaky
 # ones above; that is upstream's test suite's job. Git LFS content: a path
 # .gitattributes routes through filter=lfs has only its pointer in history, so
@@ -197,6 +206,37 @@ for want in "run: $history_cmd" "run: $pr_fetch"; do
   fi
 done
 
+# ...and inside the `history` job, from its `  history:` line to the next job key.
+# A line that is right but sits in the shallow `tree` job scans one commit.
+history_job="$(awk '/^  history:[[:space:]]*$/ {in_job = 1; print; next}
+  in_job && /^  [^[:space:]#]/ {exit}
+  in_job {print}' "$workflow")"
+if [ -z "$history_job" ]; then
+  echo "::error::$workflow: no \`history:\` job"
+  fail=1
+fi
+fetch_at="$(printf '%s\n' "$history_job" | grep -nxF -- "        run: $pr_fetch" | cut -d: -f1 || true)"
+scan_at="$(printf '%s\n' "$history_job" | grep -nxF -- "        run: $history_cmd" | cut -d: -f1 || true)"
+selftest_at="$(printf '%s\n' "$history_job" | grep -nxF -- "        run: ./.github/scripts/gitleaks-selftest.sh" | cut -d: -f1 || true)"
+if [ -z "$fetch_at" ] || [ -z "$scan_at" ] || [ -z "$selftest_at" ]; then
+  echo "::error::$workflow: the history job must run the PR-head fetch, this self-test and the history scan itself"
+  fail=1
+elif [ "$fetch_at" -gt "$selftest_at" ] || [ "$selftest_at" -gt "$scan_at" ]; then
+  echo "::error::$workflow: the history job must fetch PR heads, then run this self-test, then scan"
+  fail=1
+else
+  echo "ok: the history job fetches PR heads, runs this self-test, then scans"
+fi
+# Comments skipped, so the job's own explanation can name the keys.
+skip_keys="$(printf '%s\n' "$history_job" | grep -vE '^[[:space:]]*#' \
+  | grep -nE '^[[:space:]]*(-[[:space:]]+)?(if|continue-on-error|shell):' || true)"
+if [ -n "$skip_keys" ]; then
+  echo "::error::$workflow: the history job carries a key that can keep it green with the scan off: ${skip_keys%%$'\n'*}"
+  fail=1
+else
+  echo "ok: the history job has no if:, continue-on-error: or shell: key"
+fi
+
 # A throwaway repository holding .gitleaks.toml, for one history probe.
 new_repo() {
   local dir="$probe_root/$1"
@@ -265,6 +305,31 @@ plant "$probe_root/nodiff" probe.json "$(printf 'SEARXNG_URL=http://10.10.%d.%d:
 check_history nodiff "$probe_root/nodiff" real-internal-ip "$history_log_opts"
 check_history nodiff-without-text "$probe_root/nodiff" "" "${history_log_opts% --text}"
 
+# A value that exists only in a hand-resolved merge conflict: neither parent holds it,
+# so only `-m` makes git print the merge's diff. Removed afterwards, like the others.
+new_repo merge
+printf 'line\n' > "$probe_root/merge/conflict.txt"
+git_in "$probe_root/merge" add conflict.txt
+git_in "$probe_root/merge" commit -qm conflict-base
+git_in "$probe_root/merge" checkout -qb side
+printf 'side\n' > "$probe_root/merge/conflict.txt"
+git_in "$probe_root/merge" commit -qam side
+git_in "$probe_root/merge" checkout -q main
+printf 'main\n' > "$probe_root/merge/conflict.txt"
+git_in "$probe_root/merge" commit -qam main
+# A conflict exits non-zero; `set -e` would abort here. The resolution is the plant.
+git_in "$probe_root/merge" merge -q side >/dev/null 2>&1 || true
+printf 'SEARXNG_URL=http://10.10.%d.%d:8080\n' 1 42 > "$probe_root/merge/conflict.txt"
+git_in "$probe_root/merge" commit -qam resolved
+git_in "$probe_root/merge" rm -q conflict.txt
+git_in "$probe_root/merge" commit -qm removed
+if [ "$(git -C "$probe_root/merge" rev-list --merges --count HEAD)" != 1 ]; then
+  echo "::error::merge probe: the setup made no merge commit, so it proves nothing"
+  fail=1
+fi
+check_history merge "$probe_root/merge" real-internal-ip "$history_log_opts"
+check_history merge-without-m "$probe_root/merge" "" "${history_log_opts/ -m/}"
+
 # The EasyList exemption: each value it names, read from .gitleaks.toml so none is
 # written here. The rule only runs where one of its keywords appears, so the planted
 # list carries one, as the real list does.
@@ -294,4 +359,5 @@ if [ "$fail" != 0 ]; then
   exit 1
 fi
 echo "self-test: 2 custom rules and the private-key rule fired, control clean; the history"
-echo "scan reads a -diff path and reports an exempt EasyList value off its listed commits"
+echo "scan reads a -diff path and a merge resolution, and reports an exempt EasyList value"
+echo "off its listed commits"

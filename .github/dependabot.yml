@@ -90,7 +90,7 @@ updates:
     # groups (codeql-action, then github-actions for the rest), so version updates can
     # open at most 2 PRs. Security updates are outside this limit (GitHub holds them to
     # a fixed 10). At the default cap Dependabot silently holds a bump back rather than
-    # queueing it (vikunja#932, #937). Re-size this if a group is added.
+    # queueing it (vikunja#932, vikunja#937). Re-size this if a group is added.
     open-pull-requests-limit: 2
     # Actions are SHA-pinned in this repo (see .github/workflows/*.yml).
     # Dependabot understands SHA pins and will bump the SHA while updating the

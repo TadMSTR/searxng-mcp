@@ -38,6 +38,11 @@ CI and repository metadata only; nothing in the images or the server changes.
   on a suppression the scanned tree chooses for itself: gitleaks' inline allow marker
   anywhere in history, or a root `.gitleaksignore`. Its scratch directory now comes from
   `mktemp -d` rather than a PID-based name.
+- **The self-test proves `-m` and the history job's shape.** A value that exists only in
+  a hand-resolved merge conflict must be found by the history scan, and a control without
+  `-m` must miss it. The PR-head fetch, the self-test and the scan must all sit inside the
+  `history` job, in that order (the fetch first, so the inline-marker search sees every
+  PR head), and that job may carry no `if:`, `continue-on-error:` or `shell:` key.
 - **Dependabot `docker` ecosystem** for all five Dockerfiles (`/` and the four under
   `docker/`), weekly, majors ignored (repo standard F14).
 
