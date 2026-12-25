@@ -4,7 +4,7 @@
 # Base image pinned by digest (security check DC-01). To update:
 #   docker pull node:24-alpine
 #   docker inspect node:24-alpine --format '{{index .RepoDigests 0}}'
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 
 RUN addgroup -S proxy && adduser -S proxy -G proxy
 
