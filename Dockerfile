@@ -33,7 +33,7 @@ WORKDIR /app
 # A container is only useful in HTTP mode, and it has to bind the wildcard
 # address to be reachable by container name. That combination is exactly what
 # SEARXNG_MCP_AUTH_TOKEN exists for — leave it unset and the server logs a loud
-# warning at startup. See README "HTTP transport authentication".
+# warning at startup. See docs/deployment.md "HTTP transport authentication".
 ENV NODE_ENV=production \
     SEARXNG_MCP_TRANSPORT=http \
     SEARXNG_MCP_HOST=0.0.0.0 \
