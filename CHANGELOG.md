@@ -60,6 +60,9 @@ CI, documentation and repository metadata only; nothing in the images or the ser
   workflow (markdownlint and an offline lychee link check) and `.markdownlint-cli2.yaml`.
   Two example compose comments and a test comment pointed at README sections that moved to
   `docs/` in 3.24.0; they point at the docs pages now.
+- **docs: the README tagline no longer says "No cloud APIs".** It says no third-party search or
+  LLM API, which is accurate: the fetch paths call GitHub, YouTube, Reddit, the Wayback
+  Machine and the adblock list host.
 
 - **Dependabot github-actions** has an explicit `open-pull-requests-limit` (2, one per
   version group), and a `codeql-action` / `codeql-action-security` group pair above the
