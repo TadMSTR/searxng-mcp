@@ -48,7 +48,7 @@ CI, documentation and repository metadata only; nothing in the images or the ser
 
 ### Changed
 
-- **docs: README cut to the repo README standard (2,609 → about 1,000 words).** The long
+- **docs: README cut to the repo README standard (2,609 → 581 words, the checker's count).** The long
   Quick Start (the SearXNG-only run, the compose ladder, the container and companion images)
   moved to `docs/deployment.md`; the comparison table to a new, dated `docs/comparison.md`;
   the MCP Resources to `docs/tools.md`; the fetch-cascade notes, metrics, span attributes and
