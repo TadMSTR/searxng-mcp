@@ -31,8 +31,9 @@ flowchart TD
     entry["fetchPage(url)"]
     cache{"Valkey cache hit?"}
     cached["→ return cached { title, url, text }"]
-    github{"GitHub host?\ngithub.com · raw · api"}
-    gh_fetch["GitHub API / raw.githubusercontent.com / api.github.com\n→ return"]
+    github{"GitHub fast-path URL?\nraw · api · repo root · blob · tree · releases\n(repo root / releases with a ?query → cascade)"}
+    gh_fetch["GitHub API / raw.githubusercontent.com / api.github.com\nsuccess → return"]
+    gh_err["Error naming the GitHub cause"]
     llms{"llms.txt domain?"}
     llms_fetch["Probe /llms-full.txt\nextract matching section\n→ return"]
     kiwix{"Kiwix host?\nKIWIX_URL set"}
@@ -53,6 +54,8 @@ flowchart TD
     cache -->|miss| github
     github -->|yes| gh_fetch
     github -->|no| llms
+    gh_fetch -->|"fails: blob / raw file URL\n(not 404 / 410)"| llms
+    gh_fetch -->|"fails: repo root / tree / releases / api,\nor a file 404 / 410"| gh_err
     llms -->|yes| llms_fetch
     llms -->|no| kiwix
     kiwix -->|yes| kiwix_fetch
@@ -77,6 +80,7 @@ flowchart TD
     style cached fill:#ffffff,stroke:#333333,color:#000000
     style github fill:#dae8fc,stroke:#6c8ebf,color:#000000
     style gh_fetch fill:#dae8fc,stroke:#6c8ebf,color:#000000
+    style gh_err fill:#f8cecc,stroke:#a03030,color:#000000
     style llms fill:#dae8fc,stroke:#6c8ebf,color:#000000
     style llms_fetch fill:#dae8fc,stroke:#6c8ebf,color:#000000
     style kiwix fill:#fff9c4,stroke:#b8860b,color:#000000
@@ -92,6 +96,20 @@ flowchart TD
     style post fill:#e1d5e7,stroke:#7a5a8a,color:#000000
     style result fill:#ffffff,stroke:#333333,color:#000000
 ```
+
+The `llms.txt` fast path (`llms` → `llms_fetch` below) matches against the `llms_txt` hosts
+in `domains.json` — the shipped file lists `platform.claude.com`, `docs.openai.com`,
+`docs.stripe.com`, `docs.crawl4ai.com`, `docs.firecrawl.dev` and `docs.cursor.com` — and
+extracts each page's section from the document's `url:` front-matter (lowercase, YAML-style).
+The container image carries this file at `/app/domains.json` since 4.0.0.
+
+If the GitHub fast path fails on a file URL (`github.com/…/blob/…` or
+`raw.githubusercontent.com`), the URL falls back to the rest of the cascade below, including
+Wayback when `WAYBACK_ENABLED=true`. If the cascade also fails, its error lists the GitHub reason
+first. A 404 or 410 is final: the file is gone, so it fails with that cause instead of falling
+back. Repo root, tree, release and `api.github.com` URLs do not fall back. They fail with the
+cause named in the error (for example `GitHub fast-path fetch failed: GitHub API error: 404 Not Found`). Details in
+[Tools](tools.md#github-urls).
 
 **Only SearXNG is required.** Every tier below it is optional: Firecrawl, Crawl4AI, Valkey, Ollama, Kiwix, the reranker, the solver and Wayback each improve a named dimension, and the server degrades gracefully when any of them is unavailable. Tier 3 is a raw HTTP fetch plus Readability running in-process, so `fetch_url` still returns extracted content with nothing else deployed. Set `FIRECRAWL_ENABLED=false` and leave `CRAWL4AI_URL` unset to say so explicitly — those tiers are then skipped with `reason: not_configured` rather than attempted and missed.
 
@@ -123,7 +141,7 @@ Env vars, read by that image only:
 
 | Var | Default | Description |
 |-----|---------|-------------|
-| `ADBLOCK_DISABLE` | _unset_ | Set to `true` to skip filter loading entirely. |
+| `ADBLOCK_DISABLE` | *unset* | Set to `true` to skip filter loading entirely. |
 | `ADBLOCK_FILTERS_URL` | EasyList + EasyPrivacy | Comma-separated list of filter list URLs. |
 | `ADBLOCK_REFRESH_HOURS` | `168` | Cadence at which the blocker rebuilds from the configured URLs. |
 
@@ -348,8 +366,7 @@ Tracing, metrics, and event publishing are entirely opt-in — with none of the 
 **OpenTelemetry (traces + metrics)** — set `OTEL_EXPORTER_OTLP_ENDPOINT` to your collector's HTTP endpoint and the server emits:
 
 - Spans (per request): `tool.<name>` → `expand_query`? → `searxng_request` → `rerank` → `fetch` (×N) → a fast-path span (`github`, `llms_full_txt`, `kiwix`, `hister`, `youtube`, `reddit`) or `tier1_firecrawl` | `tier2_crawl4ai` | `tier3_rawfetch` | `solver_byparr` | `tier4_wayback` → `post_extract`; plus `summarize_llm` for `search_and_summarize`.
-- Metrics, and the span attributes that answer usage questions (`fetch.tier_served`, `fetch.cache_hit`, `rerank.*`, `search.result_count`): one table, in the [README](../README.md#observability), with the label rule. Every instrument name is a closed set in `src/observability.ts`, and `tests/observability-otlp-real.test.ts` checks that each one reaches the exporter.
-- Over the HTTP transport, a request's W3C `traceparent` becomes the parent of `tool.*`. With `SEARXNG_MCP_AUTH_TOKEN` set it is read only after the bearer check; with no token set there is no bearer check, so any caller's header is accepted. The caller's sampled flag decides whether the server records spans for the request (an unsampled `-00` parent exports none); metrics, events and logs are unaffected. Baggage is ignored.
+- Metrics and span attributes: [below](#metrics). Every instrument name is a closed set in `src/observability.ts`, and `tests/observability-otlp-real.test.ts` checks that each one reaches the exporter.
 
 Standard OTEL env vars apply (`OTEL_SERVICE_NAME` defaults to `searxng-mcp`).
 
@@ -357,7 +374,57 @@ Every span and metric carries the resource attributes the SDK detects by default
 
 **Proxy variables do not apply to OTLP export.** The OTLP HTTP exporters connect through their own `http.Agent`, which ignores `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (and `NODE_USE_ENV_PROXY`). Traces and metrics always go straight to the collector, so a proxy variable cannot be used to route or restrict telemetry egress: control that at the network level. `ADBLOCK_PROXY_URL` is read by this server's own code and does not affect OTLP either.
 
-**NATS events** — set `NATS_URL` (e.g. `nats://localhost:4222`) and the server publishes a structured event on every search, fetch, cache hit/miss, robots skip, and error. Authenticates via `NATS_CREDS` (a JWT creds file) or `NATS_USER`/`NATS_PASSWORD` (bcrypt username/password) — creds-file auth wins if both are set. Subjects:
+### Metrics
+
+| Metric | Type | Labels | Answers |
+|---|---|---|---|
+| `searxng_search_total` | counter | `tool`, `profile`, `expand` | How often each search tool is used, and with which profile |
+| `searxng_search_duration_seconds` | histogram (s) | `tool`, `profile`, `outcome` | Search latency per tool, successes and failures kept apart |
+| `searxng_fetch_total` | counter | `tier`, `outcome`, `reason`? | Which fetch tier hits, misses, errors or is skipped (`reason` on skips and Hister misses) |
+| `searxng_fetch_duration_seconds` | histogram (s) | `tier`, `outcome` | Latency per fetch tier |
+| `searxng_cache_total` | counter | `namespace`, `outcome` | Cache hit rate, and how often the cache is unavailable |
+| `searxng_errors_total` | counter | `tool`, `stage`, `error_type` | Tool failures. `stage` is `search`, `fetch` (a page inside `search_and_fetch`/`search_and_summarize`), `crawl` (every strategy failed) or `tool` (any other throw) |
+| `searxng_degrade_total` | counter | `component`, `reason` | How often a fallback fires: `reranker` (`unavailable`, `min_score_ignored`), `ollama_expand` (`timeout`, `error`), `ollama_summarize` (`timeout`, `llm_error`, `parse_error`, `empty_response`) |
+| `searxng_crawl_total` | counter | `strategy`, `outcome` | Each `crawl_site` strategy attempt: Firecrawl, map, sitemap, BFS, and the fallbacks between them |
+| `searxng_crawl_duration_seconds` | histogram (s) | `strategy`, `cached` | `crawl_site` latency per completed call (an all-strategies-failed `error` manifest included), by the strategy that answered. A call that throws (an SSRF refusal, an invalid URL) is not in it; it is in `searxng_errors_total{tool="crawl_site"}` |
+| `searxng_rerank_top_score` | histogram (0–1, tenths) | — | Best reranker relevance per reranked search: the input for choosing a `min_score` |
+
+The `domain-db-maintenance` job exports its own gauges (`searxng_domains_tracked`,
+`searxng_domains_failing`, `searxng_domain_tier_success_ratio{tier}`).
+
+### Span attributes for usage questions
+
+In addition to `mcp.tool`, `fetch.url`, the parsed arguments and the per-tier spans:
+
+| Span | Attribute | Meaning |
+|---|---|---|
+| `fetch`, `tool.fetch_url` | `fetch.tier_served` | What served the page: a tier name, a fast path (`github`, `llms_full_txt`, …) or `cache` |
+| `fetch`, `tool.fetch_url` | `fetch.cache_hit` | `true` when the fetch cache answered (no tier span exists then) |
+| `rerank` | `rerank.applied` | `false` when the reranker is switched off or fell back to SearXNG order |
+| `rerank` | `rerank.returned`, `rerank.dropped_by_min_score` | Results kept, and how many `min_score` removed |
+| `rerank` | `rerank.top_score`, `rerank.min_returned_score` | Raw relevance (0–1) of the best candidate and of the weakest result returned |
+| `tool.search`, `tool.search_and_*` | `search.result_count` | Results returned, after reranking and `min_score` |
+
+**Label rule:** no URL, domain, query text or error message is ever a metric label. Each
+distinct value is a new time series, and those values are unbounded and can carry what a
+caller typed. They appear on spans only. `error_type` is an error class name, or `unknown`.
+
+### Trace context
+
+Over the HTTP transport, a request may send a W3C `traceparent` (and
+`tracestate`), and the caller's span becomes the parent of `tool.*`, so both sides of a call
+share one trace. With `SEARXNG_MCP_AUTH_TOKEN` set, the headers are read only from a request
+that passed the bearer check; a rejected request never reaches them. With no token set, the
+transport has no bearer check, and any caller that can reach it can choose the trace its
+requests are recorded under. The caller's sampled flag is honoured as well: a `traceparent`
+ending `-00` (not sampled) means the server records no spans for that request, so it sends
+nothing to the trace backend. Metrics, NATS events and log lines still record the call. A client
+that samples a fraction of its traces therefore gets server spans for the same fraction. Baggage
+is ignored, and a missing or malformed header starts a new trace.
+
+### NATS events
+
+Set `NATS_URL` (e.g. `nats://localhost:4222`) and the server publishes a structured event on every search, fetch, cache hit/miss, robots skip, and error. Authenticates via `NATS_CREDS` (a JWT creds file) or `NATS_USER`/`NATS_PASSWORD` (bcrypt username/password) — creds-file auth wins if both are set. Subjects:
 
 | Subject | When |
 |---------|------|

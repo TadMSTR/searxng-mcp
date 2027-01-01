@@ -89,7 +89,7 @@ describe("traceparent is read only after the bearer check", () => {
 });
 
 describe("with no SEARXNG_MCP_AUTH_TOKEN there is no bearer check", () => {
-  // The documented rule (README "Trace context"): with no token configured the
+  // The documented rule (docs/architecture.md "Trace context"): with no token configured the
   // transport is open, so any caller's traceparent is read. Pinned so the docs
   // and the code can't drift apart again.
   it("any caller's traceparent reaches withRemoteParent", async () => {

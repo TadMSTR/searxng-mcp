@@ -387,7 +387,7 @@ services:
   # HISTER_URL / HISTER_TOKEN (below). When both are set, fetch_url queries
   # Hister before the tier cascade and serves login-walled / JS-heavy pages
   # already rendered by the browser extension. Leave unset to disable (zero
-  # overhead). See README "Hister (optional)".
+  # overhead). See docs/configuration.md "Hister (optional)".
 
   # ── searxng-mcp ─────────────────────────────────────────────────────────────
   searxng-mcp:

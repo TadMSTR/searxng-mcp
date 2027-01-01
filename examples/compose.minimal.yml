@@ -97,7 +97,7 @@ services:
       # Bearer token for the HTTP transport. Left empty here because the port is
       # loopback-only; the server logs a loud startup warning either way, and
       # that warning is correct — set this the moment you publish the port
-      # anywhere other than 127.0.0.1. See README "HTTP transport authentication".
+      # anywhere other than 127.0.0.1. See docs/deployment.md "HTTP transport authentication".
       SEARXNG_MCP_AUTH_TOKEN: "${SEARXNG_MCP_AUTH_TOKEN:-}"
 
       # ── The three switches that make this rung CLEAN ────────────────────────

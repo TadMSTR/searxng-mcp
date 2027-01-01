@@ -1,0 +1,51 @@
+# TEMPLATE (agent-platform-templates/repo-scaffolding/baseline): copy to the repo root as
+# `.markdownlint-cli2.yaml`, beside `.github/workflows/docs-lint.yml` from
+# docs-lint.yml.template. repo-standards.md, `B16`.
+#
+# What is linted: the action's default glob (`*.{md,markdown}`, the repo root) plus `globs`
+# below. So README.md, AGENTS.md and any other root Markdown, and everything under docs/.
+# CHANGELOG.md is not linted: it is release history, and rewriting old entries to satisfy a
+# rule loses nothing but churn. It is still link-checked (lychee reads every `*.md`).
+#
+# Rules: markdownlint's defaults stay on, minus the ones below. Measured 2026-12-30 with
+# markdownlint-cli2 0.24.2 (markdownlint 0.42.2), every rule on, over the default branches of
+# githost-mcp, searxng-mcp, homelab-agent, scoped-mcp, vikunja-mcp, webhook-doorman and pm2-mcp
+# (this file's scope: root Markdown except CHANGELOG.md, and docs/**/*.md).
+#
+# Always on, never turn these off: the rules that catch broken output or broken navigation.
+# MD001 heading levels skip, MD011 reversed link, MD025 more than one H1, MD042 empty link,
+# MD045 image without alt text, MD051 link fragment that matches no heading, MD052 reference
+# link with no definition, MD053 unused link definition, MD056 table row with the wrong
+# number of cells.
+#
+# A repo that needs another rule off adds it here with a comment saying why, not with
+# inline `<!-- markdownlint-disable -->` comments scattered through the docs.
+
+config:
+  default: true
+
+  # Off: style the standard doesn't set.
+  MD013: false  # line length. 7 of 7 repos, 8,112 hits: prose is not wrapped at 80.
+  MD033: false  # inline HTML. The B2 badge row and <details> blocks are HTML on purpose.
+  MD041: false  # first line a heading. A README may open with the badge row or a logo.
+
+  # Off: hits in more than half of the 7 sampled repos and not on the always-on list.
+  MD012: false  # multiple blank lines. 4 of 7 repos, 4 hits; renders the same.
+  MD032: false  # blank lines around lists. 4 of 7 repos, 45 hits; renders the same.
+  MD040: false  # fenced code language. 7 of 7 repos, 77 hits; output-only fences have none.
+  MD060: false  # table column style. 7 of 7 repos, 2,296 hits: compact `|---|` tables.
+
+  # MD025 counts a front-matter `title:` as an H1, so a docs page carrying both (a static
+  # site's page title plus its visible H1, scoped-mcp docs/index.md) would fail. Only real
+  # H1s in the body count.
+  MD025:
+    front_matter_title: ""
+
+globs:
+  - "docs/**/*.md"
+
+ignores:
+  - "CHANGELOG.md"
+  - "**/node_modules/**"
+  - "**/.venv/**"
+  - "**/vendor/**"

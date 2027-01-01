@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-CI and repository metadata only; nothing in the images or the server changes.
+CI, documentation and repository metadata only; nothing in the images or the server changes.
 
 ### Fixed
 
@@ -47,6 +47,19 @@ CI and repository metadata only; nothing in the images or the server changes.
   `docker/`), weekly, majors ignored (repo standard F14).
 
 ### Changed
+
+- **docs: README cut to the repo README standard (2,609 → about 1,000 words).** The long
+  Quick Start (the SearXNG-only run, the compose ladder, the container and companion images)
+  moved to `docs/deployment.md`; the comparison table to a new, dated `docs/comparison.md`;
+  the MCP Resources to `docs/tools.md`; the fetch-cascade notes, metrics, span attributes and
+  trace-context rule to `docs/architecture.md`, whose cascade diagram is replaced by the
+  README's newer one (it had lost the GitHub fallback edges). The README gains a small
+  diagram, a Non-goals section and the generated badge row (the static MIT badge becomes the
+  GitHub-read License badge, plus the Scorecard badge). The four extra H1s in `docs/` are H2s
+  now, with their sections one level down; every anchor is unchanged. Adds a `docs-lint`
+  workflow (markdownlint and an offline lychee link check) and `.markdownlint-cli2.yaml`.
+  Two example compose comments and a test comment pointed at README sections that moved to
+  `docs/` in 3.24.0; they point at the docs pages now.
 
 - **Dependabot github-actions** has an explicit `open-pull-requests-limit` (2, one per
   version group), and a `codeql-action` / `codeql-action-security` group pair above the

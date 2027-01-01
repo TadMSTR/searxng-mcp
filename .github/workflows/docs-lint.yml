@@ -1,0 +1,69 @@
+# TEMPLATE (agent-platform-templates/repo-scaffolding/baseline): copy to the repo as
+# `.github/workflows/docs-lint.yml`, and markdownlint-cli2.yaml.template to the repo root as
+# `.markdownlint-cli2.yaml`. repo-standards.md, `B16`. Copy it unchanged: Dependabot's
+# `github-actions` entry (F10) keeps the SHAs current, so raise that entry's
+# `open-pull-requests-limit` by the two actions this adds.
+#
+# What each step catches:
+#   markdownlint  Markdown that renders wrong or navigates wrong: skipped heading levels, a
+#                 second H1, empty links, images without alt text, a `#fragment` that matches
+#                 no heading, broken reference links, tables with the wrong number of cells.
+#                 Rules and globs come from `.markdownlint-cli2.yaml`. CHANGELOG.md is
+#                 excluded from lint there, not from the link check below.
+#   lychee        Links between the repo's own files: a relative link to a file that doesn't
+#                 exist, or to a heading that doesn't (`--include-fragments`). This is what
+#                 breaks when README content moves into docs/.
+#
+# External links are NOT checked. `--offline` skips every http(s) link, so lychee itself
+# makes no network request and needs no token: `token: ""` keeps the action from exporting
+# GITHUB_TOKEN to lychee. A link that rots on someone else's site is not a reason to fail
+# a push. The step is not network-free: the action downloads the lychee binary from
+# lychee's GitHub releases on every run, unauthenticated and with no checksum check. The
+# action's SHA pin covers the action, not that binary.
+#
+# To skip a link on purpose, add a regex for it to `.lycheeignore` with a comment.
+
+name: Docs lint
+
+on:
+  push:
+    paths:
+      - "**/*.md"
+      - ".markdownlint-cli2.yaml"
+      - ".lycheeignore"
+      - ".github/workflows/docs-lint.yml"
+  pull_request:
+    paths:
+      - "**/*.md"
+      - ".markdownlint-cli2.yaml"
+      - ".lycheeignore"
+      - ".github/workflows/docs-lint.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs-lint:
+    name: Docs lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: markdownlint
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+
+      - name: Internal links (lychee, offline)
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --offline --include-fragments --no-progress './**/*.md'
+          fail: true
+          # A repo whose Markdown has no internal links is not a failure.
+          failIfEmpty: false
+          token: ""
