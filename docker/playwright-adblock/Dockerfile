@@ -19,7 +19,7 @@
 #   docker inspect ... --format '{{index .RepoDigests 0}}'
 # and re-check api.ts's route ordering — the guard this hook chains into is
 # upstream code and can move.
-FROM ghcr.io/firecrawl/playwright-service@sha256:5cd4c2590eebcb8e0932553187d36ab7e76249165712b2bdbae6438b0b033d40
+FROM ghcr.io/firecrawl/playwright-service@sha256:937fd57c1f093a2117d40ce0493bee4c9743ecc37f79564653b67425750903d6
 
 WORKDIR /usr/src/app
 
