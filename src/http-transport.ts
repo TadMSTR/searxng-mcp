@@ -206,7 +206,7 @@ export function createHttpRequestListener(
             // After the bearer gate: with SEARXNG_MCP_AUTH_TOKEN set, an
             // unauthenticated caller cannot choose the trace its request is
             // recorded under. With no token there is no gate, and any caller
-            // can (README "Trace context").
+            // can (docs/architecture.md "Trace context").
             await withRemoteParent(req.headers, () =>
               existing.handleRequest(req, res),
             );

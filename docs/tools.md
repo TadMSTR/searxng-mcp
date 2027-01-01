@@ -36,7 +36,29 @@
 
 **`wait_for_selector`** (`fetch_url`) — CSS selector to wait for before extracting, for JS-rendered pages. Honored by the rendering tiers (Firecrawl/Crawl4AI); ignored on raw HTTP (no JS).
 
-# GitHub URLs
+## Resources
+
+Two read-only MCP Resources, additive to the tools above.
+
+| URI | What it returns |
+|-----|-----------------|
+| `config://searxng-mcp` | Effective configuration and capability state — which backing services are wired, the three-state capability line, behaviour switches and tunables, and which credentials are configured. |
+| `stats://domains` | Aggregate view of the domain capability database, mirroring the aggregate mode of `domain_stats`. Reports `available: false` with a reason when the database cannot be read, which is **not** the same as it being empty. |
+
+`config://searxng-mcp` never includes a credential value. Secrets are reported as a
+boolean — configured or not — and every URL is stripped of inline userinfo before it is
+emitted, because Basic Auth in `SEARXNG_URL` and an inline password in `CACHE_URL` are both
+supported. The payload is built from an allowlist rather than by dumping config and removing
+known secrets, so a newly-added field cannot leak by default.
+
+**If you're behind an MCP proxy rather than talking to this server directly, verify it forwards
+`resources/*`.** Many proxies re-register upstream tools on their own server instead of
+forwarding the wire protocol generically, and drop Resources silently as a result — the tools
+still work, only the Resources go missing. See
+[Deployment](deployment.md#mcp-resources-through-a-proxy) for a worked example of checking
+this.
+
+## GitHub URLs
 
 Some GitHub URLs are handled natively without Firecrawl: `raw.githubusercontent.com`, `api.github.com`, and the `github.com` shapes listed below. Every other GitHub page takes the normal fetch cascade (see the end of this section). `githubFetch` dispatches on hostname and, for `github.com`, on the URL's shape:
 

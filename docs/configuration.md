@@ -64,17 +64,17 @@ All service URLs are configurable via environment variables.
 | `NATS_USER` | *(unset)* | NATS username for bcrypt username/password auth, used alongside `NATS_PASSWORD`. Ignored if `NATS_CREDS` is also set (creds-file JWT auth wins). |
 | `NATS_PASSWORD` | *(unset)* | NATS password — see `NATS_USER`. |
 
-# Prerequisites and service setup
+## Prerequisites and service setup
 
 **Runtime:** Node.js `^22.22.2`, `^24.15.0` or `>=26.0.0` (not Node 25, which jsdom 31 refuses; the container images use Node 24), and pnpm (or npm).
 
-## Required
+### Required
 
 - A running [SearXNG](https://github.com/searxng/searxng) instance, with JSON output enabled (see below).
 
 That is the whole list. Everything under it is progressive enhancement.
 
-## Strongly recommended
+### Strongly recommended
 
 | Service | What it buys you |
 |---------|------------------|
@@ -84,7 +84,7 @@ That is the whole list. Everything under it is progressive enhancement.
 Neither has a kill switch — both have a default URL and are always attempted, because both fail
 soft. Absence costs quality and latency, never correctness.
 
-## Optional
+### Optional
 
 | Service | Capability it unlocks | Turn it on with |
 |---------|----------------------|-----------------|
@@ -104,7 +104,7 @@ lower-quality result set can be traced to a missing service rather than guessed 
 [searxng-mcp] capabilities on=tier3 unverified=none off=tier1,tier2,cache,reranker,llm,kiwix,hister,solver,wayback,otel,nats
 ```
 
-That example is the minimal run from the README's Quick Start, measured 2026-09-07 — not an
+That example is the [minimal run](deployment.md#minimal-run-searxng-only), measured 2026-09-07 — not an
 illustration. Three states, not two:
 
 | State | Meaning |
@@ -125,7 +125,7 @@ them `off` — and, as of v3.28.0, what stops the process dialling them at all.
 The rest of this section is setup reference for whichever of the above you chose to deploy —
 skip any you did not.
 
-## SearXNG
+### SearXNG
 
 SearXNG must have JSON output format enabled. In `settings.yml`:
 
@@ -136,7 +136,7 @@ search:
     - json
 ```
 
-## Reranker (recommended)
+### Reranker (recommended)
 
 The reranker must expose a Jina-compatible `/v1/rerank` endpoint. One ships in this repo — a CPU-only FlashRank wrapper needing no API key and no GPU:
 
@@ -147,11 +147,11 @@ docker run -d -p 127.0.0.1:8787:8787 ghcr.io/tadmstr/searxng-mcp-reranker:latest
 
 `RERANKER_URL` already defaults to `http://localhost:8787`, so nothing else needs configuring. [`docker/reranker/README.md`](../docker/reranker/README.md) covers the request/response contract, the model, and why it is baked into the image. Any other service speaking the same endpoint works too.
 
-## Firecrawl (optional — fetch tier 1)
+### Firecrawl (optional — fetch tier 1)
 
 Any Firecrawl-compatible instance works. The local [firecrawl-simple](https://github.com/mendableai/firecrawl/tree/main/apps/api) deployment is sufficient. Set `FIRECRAWL_API_KEY` if your instance requires authentication (defaults to `placeholder-local` for local deployments that skip auth).
 
-### Firecrawl API version
+#### Firecrawl API version
 
 `FIRECRAWL_API_VERSION` selects which API the client speaks — `v1` (default) or `v2`. The two
 are not interchangeable and no backend serves both:
@@ -188,7 +188,7 @@ The LLM-backed scrape formats (`json`, `summary`, `query`, `highlights`) are als
 on a self-hosted deployment without an LLM endpoint configured on the backend; searxng-mcp
 does not request them.
 
-## Crawl4AI (optional — fetch tier 2)
+### Crawl4AI (optional — fetch tier 2)
 
 [Crawl4AI](https://github.com/unclecode/crawl4ai) is an optional second-tier fetch fallback used when Firecrawl returns empty content (bot-blocked pages, JS-heavy sites). Set `CRAWL4AI_URL` to enable it. If unset, the cascade skips to raw HTTP fetch.
 
@@ -211,7 +211,7 @@ Two other things changed in 0.9.0 that matter if you are upgrading from 0.8.x:
 
 On the `search_and_summarize` path, Crawl4AI requests use `fit_markdown` for noise-filtered content extraction. Other callers (`search_and_fetch`, `fetch_url`) use `raw_markdown`.
 
-## Kiwix (optional)
+### Kiwix (optional)
 
 [kiwix-serve](https://github.com/kiwix/kiwix-tools) serves ZIM archives over HTTP. Download
 the required ZIM files and run kiwix-serve with `--nodatealiases` (`-z`) so book names are
@@ -228,17 +228,17 @@ Required ZIM files for each supported host:
 
 ZIM files can be downloaded from [library.kiwix.org](https://library.kiwix.org/).
 
-## Hister (optional)
+### Hister (optional)
 
 [Hister](https://github.com/nicholasgasior/hister) is a browsing-history index populated by a Firefox extension. When `HISTER_URL` is set, `fetchPage` checks the history index before invoking the tier cascade — useful for login-walled and JS-heavy pages where scrapers fail.
 
 Set `HISTER_URL` to your Hister instance base URL and `HISTER_TOKEN` if bearer token auth is required.
 
-## Valkey / Redis
+### Valkey / Redis
 
 Any Redis-compatible instance. Valkey is recommended. Search results are cached for 1 hour; fetched pages for 24 hours. If unavailable, the server operates without caching.
 
-## Ollama
+### Ollama
 
 Required for `expand` and `search_and_summarize`. Pull the required models:
 

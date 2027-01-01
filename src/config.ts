@@ -377,7 +377,7 @@ export const HTTP_HOST = process.env.SEARXNG_MCP_HOST ?? "127.0.0.1";
 // inside a container, so the service resolves by name) removes the only control
 // that was protecting an otherwise unauthenticated `fetch_url` / `clear_cache`.
 // `GET /health` is deliberately exempt: it is the container healthcheck and
-// carries no secrets. See README "HTTP transport authentication".
+// carries no secrets. See docs/deployment.md "HTTP transport authentication".
 export const HTTP_AUTH_TOKEN = process.env.SEARXNG_MCP_AUTH_TOKEN ?? "";
 
 /**
